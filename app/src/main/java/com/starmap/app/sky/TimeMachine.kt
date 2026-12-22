@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -13,9 +15,10 @@ import kotlinx.coroutines.launch
  * jumping to a fixed instant or by running a time-lapse. Self-contained state plus a
  * ticking loop, owned by [SkyViewModel] and driven on its scope. When live, the sky
  * follows the real clock; otherwise it shows [simTimeMillis], advanced each tick by
- * [timeFlowRate] simulated-millis per real second.
+ * [timeFlowRate] simulated-millis per real second. A time-lapse pauses while the app is
+ * off screen, so it is where the user left it when they come back.
  */
-class TimeMachine(scope: CoroutineScope) {
+class TimeMachine(scope: CoroutineScope, onScreen: StateFlow<Boolean>) {
 
     private val _liveTime = mutableStateOf(true)
     val liveTime: State<Boolean> = _liveTime
@@ -78,6 +81,10 @@ class TimeMachine(scope: CoroutineScope) {
         scope.launch {
             var last = System.currentTimeMillis()
             while (isActive) {
+                if (!onScreen.value) {
+                    onScreen.first { it }
+                    last = System.currentTimeMillis()
+                }
                 delay(100)
                 val now = System.currentTimeMillis()
                 val rate = _timeFlowRate.value

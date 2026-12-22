@@ -12,50 +12,37 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.material3.CircularProgressIndicator
-import kotlinx.coroutines.delay
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Brightness1
@@ -66,86 +53,100 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SatelliteAlt
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.starmap.app.aircraft.AircraftManager
+import com.starmap.app.events.SkyEvent
+import com.starmap.app.events.android.DeepLink
 import com.starmap.app.events.android.EventDeepLink
 import com.starmap.app.info.WikiManager
 import com.starmap.app.settings.SettingsRepository
 import com.starmap.app.settings.SettingsRepository.BoolSetting
 import com.starmap.app.sky.AircraftRender
+import com.starmap.app.sky.AlertsController
 import com.starmap.app.sky.IdentifiedObject
 import com.starmap.app.sky.ObjectDetail
+import com.starmap.app.sky.RadarMath
+import com.starmap.app.sky.RiseSet
 import com.starmap.app.sky.SkyCanvas
 import com.starmap.app.sky.SkyModel
 import com.starmap.app.sky.SkyViewModel
 import com.starmap.app.sky.resolveTargetEnu
-import com.starmap.app.sky.RiseSet
-import com.starmap.app.sky.RadarMath
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import com.starmap.app.sky.AlertsController
-import com.starmap.app.events.SkyEvent
-import com.starmap.app.events.android.DeepLink
 import com.starmap.app.update.UpdateChecker
-import kotlinx.coroutines.android.awaitFrame
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private enum class Screen { Sky, Search, Settings, Alerts, Downloads, About }
 
@@ -210,9 +211,15 @@ fun MainScreen(viewModel: SkyViewModel = viewModel()) {
 
     // Start/stop the sensors with the lifecycle.
     DisposableEffectLifecycle(
-        onResume = { viewModel.startSensors(); viewModel.startLocation() },
+        onResume = { viewModel.startSensors() },
         onPause = { viewModel.stopSensors() },
     )
+    // Everything else runs while the app can be seen, which includes split screen with
+    // the other app in use.
+    LifecycleStartEffect(viewModel) {
+        viewModel.setOnScreen(true)
+        onStopOrDispose { viewModel.setOnScreen(false) }
+    }
 
     // Request location permission on first launch unless using a manual location.
     var hasLocationPermission by remember {
@@ -227,7 +234,7 @@ fun MainScreen(viewModel: SkyViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         hasLocationPermission = result.values.any { it }
-        if (hasLocationPermission) viewModel.startLocation()
+        if (hasLocationPermission) viewModel.onLocationPermissionGranted()
     }
     LaunchedEffect(settings.manualLocation) {
         if (!settings.manualLocation && !hasLocationPermission) {
@@ -390,7 +397,7 @@ private fun SkyScreen(
             heading = viewModel.viewDirection.azimuthDeg
             viewAlt = viewModel.viewDirection.altitudeDeg
             accuracy = viewModel.orientation.accuracy
-            awaitFrame()
+            withFrameNanos { } // unlike awaitFrame, stops while the app is off screen
         }
     }
 
@@ -1034,7 +1041,7 @@ private fun TimeBar(viewModel: SkyViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             millis = viewModel.currentSkyTimeMillis()
-            awaitFrame()
+            withFrameNanos { } // unlike awaitFrame, stops while the app is off screen
         }
     }
     val fmt = remember { java.text.SimpleDateFormat("EEE d MMM yyyy · h:mm a", java.util.Locale.getDefault()) }

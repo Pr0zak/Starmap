@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -23,9 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.starmap.app.settings.Settings
 import com.starmap.app.settings.SettingsRepository
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.flow.debounce
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -34,6 +32,9 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 
 private const val ART_MESH = 8 // grid subdivisions per constellation figure
 private const val MAX_LANDMARK_LABELS = 14 // cap horizon labels so they stay readable
@@ -81,7 +82,7 @@ fun SkyCanvas(viewModel: SkyViewModel, settings: Settings, modifier: Modifier = 
                     manualAz = (((Math.toDegrees(atan2(it[0].toDouble(), it[1].toDouble())) + 360) % 360)).toFloat()
                 }
             }
-            awaitFrame()
+            withFrameNanos { } // unlike awaitFrame, stops while the app is off screen
         }
     }
 
@@ -89,7 +90,7 @@ fun SkyCanvas(viewModel: SkyViewModel, settings: Settings, modifier: Modifier = 
     var frame by remember { mutableLongStateOf(0L) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
-            awaitFrame()
+            withFrameNanos { } // unlike awaitFrame, stops while the app is off screen
             frame++
         }
     }
@@ -107,6 +108,7 @@ fun SkyCanvas(viewModel: SkyViewModel, settings: Settings, modifier: Modifier = 
         }
         var lastName: String? = null
         while (true) {
+            viewModel.onScreen.first { it }
             val mm = viewModel.model.value
             if (mm != null && projState.look != null) {
                 val id = nearestObject(mm, projState, projState.cx, projState.cy, 26f * density)

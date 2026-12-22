@@ -6,9 +6,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.starmap.app.aircraft.AircraftManager
 import com.starmap.app.astro.Constellation
 import com.starmap.app.astro.StarCatalog
-import com.starmap.app.aircraft.AircraftManager
 import com.starmap.app.catalog.CatalogManager
 import com.starmap.app.info.WikiManager
 import com.starmap.app.satellite.NamedSat
@@ -22,10 +22,12 @@ import com.starmap.app.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -85,6 +87,14 @@ sealed interface ObjectDetail {
 
 class SkyViewModel(app: Application) : AndroidViewModel(app) {
 
+    /**
+     * Whether the app is on screen. Location, polling and the sky rebuild all wait for it,
+     * so nothing uses the battery while the app is in the background.
+     */
+    private val _onScreen = MutableStateFlow(false)
+    val onScreen: StateFlow<Boolean> = _onScreen
+    fun setOnScreen(visible: Boolean) { _onScreen.value = visible }
+
     val orientation = OrientationProvider(app)
     val viewDirection = ViewDirection()
     private val location = LocationProvider(app)
@@ -120,11 +130,11 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Aircraft seen today, for the radar's log (on-device only). */
     val seenLog = SeenLog(java.io.File(app.filesDir, "seen"))
-    private val aircraftController = AircraftController(settings, effectiveLocation, viewModelScope, seenLog)
+    private val aircraftController = AircraftController(settings, effectiveLocation, viewModelScope, onScreen, seenLog)
     /** Last successful aircraft update (0 if none yet), and when polling began. */
     val aircraftUpdatedMillis: Long get() = aircraftController.lastUpdateMillis
     val aircraftPollingSinceMillis: Long get() = aircraftController.pollingSinceMillis
-    private val landmarkController = LandmarkController(settings, effectiveLocation, viewModelScope)
+    private val landmarkController = LandmarkController(settings, effectiveLocation, viewModelScope, onScreen)
     val landmarkMessage: State<String?> get() = landmarkController.message
 
     private val _selectedAircraft = mutableStateOf<AircraftRender?>(null)
@@ -290,7 +300,7 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // --- Time machine (see TimeMachine) -------------------------------------
-    private val timeMachine = TimeMachine(viewModelScope)
+    private val timeMachine = TimeMachine(viewModelScope, onScreen)
     val liveTime: State<Boolean> get() = timeMachine.liveTime
     val timeFlowRate: State<Long> get() = timeMachine.timeFlowRate
 
@@ -338,11 +348,19 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (settings.value.autoCheckUpdates) checkForUpdates()
         }
+        // Follow the phone's location only while the app is on screen and not set to a manual
+        // one. This reads the saved setting itself, so GPS doesn't start before it has loaded.
+        viewModelScope.launch {
+            combine(onScreen, settingsRepo.settings) { visible, s -> visible && !s.manualLocation }
+                .distinctUntilChanged()
+                .collect { wanted -> if (wanted) location.start() else location.stop() }
+        }
         startRebuildLoop()
     }
 
     private fun startRebuildLoop() = viewModelScope.launch {
         while (isActive) {
+            onScreen.first { it }
             val cat = catalog
             val fix = effectiveLocation.value
             val s = settings.value
@@ -404,10 +422,11 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
     // --- Lifecycle wiring (called from the UI) ---
     fun startSensors() = orientation.start()
     fun stopSensors() = orientation.stop()
-    fun startLocation() {
-        if (!settings.value.manualLocation) location.start()
+
+    /** Try again once the user has granted the location permission. */
+    fun onLocationPermissionGranted() {
+        if (onScreen.value && !settings.value.manualLocation) location.start()
     }
-    fun stopLocation() = location.stop()
 
     val hasOrientationSensor: Boolean get() = orientation.hasSensor
 
@@ -426,7 +445,7 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setManualLocation(enabled: Boolean, lat: Double, lon: Double) {
         viewModelScope.launch { settingsRepo.setManualLocation(enabled, lat, lon) }
-        if (enabled) location.setManual(lat, lon) else location.start()
+        if (enabled) location.setManual(lat, lon)
     }
 
     fun setOrientation(mode: Int) = viewModelScope.launch { settingsRepo.setOrientation(mode) }

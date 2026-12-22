@@ -10,6 +10,7 @@ import com.starmap.app.update.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -24,6 +25,7 @@ class LandmarkController(
     private val settings: StateFlow<Settings>,
     private val location: StateFlow<LocationProvider.Fix?>,
     scope: CoroutineScope,
+    onScreen: StateFlow<Boolean>,
 ) {
     private val manager = LandmarkManager()
     private var landmarks: List<Landmark> = emptyList()
@@ -41,6 +43,7 @@ class LandmarkController(
     init {
         scope.launch {
             while (isActive) {
+                onScreen.first { it }
                 val s = settings.value
                 val fix = location.value
                 if ((s.showLandmarks || (s.radarMode && s.radarLandmarks)) && fix != null) {

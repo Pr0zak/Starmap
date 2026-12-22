@@ -7,11 +7,12 @@ import com.starmap.app.sensors.LocationProvider
 import com.starmap.app.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Polls nearby aircraft from ADS-B while the layer (or radar) is on, keeping a short
@@ -23,6 +24,7 @@ class AircraftController(
     private val settings: StateFlow<Settings>,
     private val location: StateFlow<LocationProvider.Fix?>,
     scope: CoroutineScope,
+    onScreen: StateFlow<Boolean>,
     /** Where every fetched aircraft is logged for the radar's "Seen today". */
     private val seenLog: SeenLog? = null,
 ) {
@@ -48,6 +50,10 @@ class AircraftController(
     init {
         scope.launch {
             while (isActive) {
+                if (!onScreen.value) {
+                    onScreen.first { it }
+                    startAfresh()
+                }
                 val s = settings.value
                 val fix = location.value
                 if ((s.showAircraft || s.radarMode) && fix != null) {
@@ -96,6 +102,20 @@ class AircraftController(
                 }
             }
         }
+    }
+
+    /**
+     * Called on coming back to the screen. Positions from before are only kept if they are
+     * recent; otherwise start over, so old planes don't flash up, no "out of date" warning
+     * shows for a pause that was intended, and trails don't jump across the gap.
+     */
+    private fun startAfresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastUpdateMillis <= RadarMath.STALE_AFTER_MILLIS) return
+        tracks = emptyList()
+        history.clear()
+        lastUpdateMillis = 0L
+        if (pollingSinceMillis != 0L) pollingSinceMillis = now
     }
 
     private companion object {

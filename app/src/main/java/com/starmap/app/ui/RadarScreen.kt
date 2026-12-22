@@ -1,119 +1,114 @@
 package com.starmap.app.ui
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import com.starmap.app.aircraft.RadarKind
 import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.foundation.layout.fillMaxHeight
-import com.starmap.app.aircraft.Metar
-import com.starmap.app.landmark.LandmarkManager
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import com.starmap.app.settings.SettingsRepository.IntSetting
-import com.starmap.app.sky.RadarMath
-import com.starmap.app.sky.positionInto
-import kotlin.math.atan2
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.filled.CloudOff
-import com.starmap.app.sky.LabelPlacer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.starmap.app.aircraft.Metar
+import com.starmap.app.aircraft.RadarKind
 import com.starmap.app.astro.AstroMath
+import com.starmap.app.landmark.LandmarkManager
 import com.starmap.app.settings.Settings
 import com.starmap.app.settings.SettingsRepository.BoolSetting
 import com.starmap.app.settings.SettingsRepository.FloatSetting
+import com.starmap.app.settings.SettingsRepository.IntSetting
 import com.starmap.app.sky.AircraftRender
+import com.starmap.app.sky.LabelPlacer
+import com.starmap.app.sky.RadarMath
 import com.starmap.app.sky.SkyModel
 import com.starmap.app.sky.SkyViewModel
 import com.starmap.app.sky.positionInto
-import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -123,6 +118,9 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /**
  * Top-down "radar" scope: the observer sits at the centre with concentric range
@@ -164,6 +162,7 @@ fun RadarView(
     LaunchedEffect(weather) {
         if (weather != 2) return@LaunchedEffect
         while (true) {
+            viewModel.onScreen.first { it }
             cloudStamp = System.currentTimeMillis() / 600_000L
             delay(10 * 60 * 1000L)
         }
@@ -171,6 +170,7 @@ fun RadarView(
     LaunchedEffect(weather) {
         if (weather != 1) return@LaunchedEffect
         while (true) {
+            viewModel.onScreen.first { it }
             // Refresh every few minutes so frame paths don't expire (RainViewer rolls
             // its ~2 h window); only re-cache when the newest frame actually changed.
             val m = WeatherTiles.fetch()
@@ -194,6 +194,7 @@ fun RadarView(
         if (playing && weatherBuffered && weatherFrames.isNotEmpty()) {
             while (true) {
                 delay(550)
+                viewModel.onScreen.first { it }
                 frameIdx = (frameIdx + 1) % weatherFrames.size
             }
         }
@@ -210,7 +211,7 @@ fun RadarView(
             val declination = viewModel.model.value?.declinationDeg ?: 0f
             azState.floatValue = AstroMath.norm360f(viewModel.orientation.basis.azimuthDeg + declination)
             frameClock.longValue++
-            awaitFrame()
+            withFrameNanos { } // unlike awaitFrame, stops while the app is off screen
         }
     }
     // Stable bearing provider so the map layers aren't recomposed every animation frame.
@@ -322,6 +323,7 @@ fun RadarView(
         }
         LandmarkManager().fetchRunways(f.latitude, f.longitude, 60_000)?.let { runways = it }
         while (true) {
+            viewModel.onScreen.first { it }
             Metar.fetch(f.latitude, f.longitude, 90.0)?.let { metars = it }
             delay(15 * 60 * 1000L)
         }
