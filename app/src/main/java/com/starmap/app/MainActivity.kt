@@ -19,6 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.widget.doAfterTextChanged
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,6 +33,7 @@ import com.starmap.app.ui.MainScreen
 import com.starmap.app.ui.theme.StarmapTheme
 import com.starmap.app.update.DiagPrefs
 import com.starmap.app.update.LogUploader
+import com.starmap.app.update.ReportPrivacy
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -51,7 +53,7 @@ class MainActivity : ComponentActivity() {
         if (crashFile.exists()) {
             try {
                 Log.w(CrashLog.TAG, "Previous crash detected — showing report")
-                showCrashReport(crashFile.readText(), crashFile)
+                showCrashReport(ReportPrivacy.removeLocation(crashFile.readText()), crashFile)
                 return
             } catch (t: Throwable) {
                 Log.e(CrashLog.TAG, "Failed to show crash report; continuing", t)
@@ -107,7 +109,7 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
         })
         root.addView(TextView(this).apply {
-            text = "Copy or upload this and send it over so it can be fixed."
+            text = "The full report is below. You can copy it, or upload it to get a link."
             textSize = 13f
             setTextColor(0xFFBBBBBB.toInt())
             setPadding(0, dp(6), 0, dp(12))
@@ -121,7 +123,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val tokenField = EditText(this).apply {
-            hint = "GitHub token (optional — paste to upload as a private Gist)"
+            hint = "GitHub token (optional)"
             setText(DiagPrefs.getToken(this@MainActivity))
             setTextColor(Color.WHITE)
             setHintTextColor(0xFF888888.toInt())
@@ -129,6 +131,15 @@ class MainActivity : ComponentActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         root.addView(tokenField)
+        // Kept in step with the token, which decides where the upload goes.
+        val destination = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFFBBBBBB.toInt())
+            setPadding(0, dp(6), 0, dp(6))
+            text = LogUploader.destination(tokenField.text.isNotBlank())
+        }
+        tokenField.doAfterTextChanged { destination.text = LogUploader.destination(!it.isNullOrBlank()) }
+        root.addView(destination)
 
         val copyBtn = Button(this)
         copyBtn.text = "Copy"

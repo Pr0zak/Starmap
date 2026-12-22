@@ -6,6 +6,7 @@ import com.starmap.app.BuildConfig
 import com.starmap.app.CrashLog
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
 
@@ -30,7 +31,8 @@ object DiagPrefs {
 /**
  * A tiny rolling diagnostics log. Features (e.g. the landmark fetch) append a
  * timestamped line; the About screen uploads the whole thing so problems that
- * never crash — like "no landmarks found" — can still be inspected. The app
+ * never crash — like "no landmarks found" — can still be inspected. Reports can end
+ * up on a public site, so never log the user's position. The app
  * context is captured once at startup so callers don't need to thread it through.
  */
 object DiagLog {
@@ -70,7 +72,7 @@ object DiagLog {
         append("Starmap ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\n")
         append("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
         append("Device: ${Build.MANUFACTURER} ${Build.MODEL}\n")
-        append("Time: ${Date()}\n\n")
+        append("Time: ${Instant.now()}\n\n") // UTC, so it doesn't give away the time zone
         val log = read(context)
         append("=== Diagnostics log ===\n")
         append(

@@ -18,13 +18,29 @@ import java.net.URL
  */
 object LogUploader {
 
-    /** Routes to a Gist when a token is saved, else to the paste service. */
+    /** Says, before anything is sent, where a report goes and who can read it there. */
+    fun destination(hasToken: Boolean): String =
+        if (hasToken) {
+            "Sends the report to a secret Gist on your GitHub account. Anyone with the link can read it."
+        } else {
+            "Sends the report to paste.rs, a public paste site. Anyone with the link can read it."
+        }
+
+    /** What a report holds, for the text next to the upload button. */
+    const val CONTENTS = "It contains the app version, phone model, Android version, recent app log " +
+        "and last crash. Your location is left out."
+
+    /**
+     * Routes to a Gist when a token is saved, else to the paste service. Every upload
+     * goes through here, so this is where the location is taken out.
+     */
     suspend fun upload(context: Context, text: String): Result<String> {
+        val safe = ReportPrivacy.removeLocation(text)
         val token = DiagPrefs.getToken(context)
-        return if (token.isNotBlank()) uploadGist(token, text) else uploadPaste(text)
+        return if (token.isNotBlank()) uploadGist(token, safe) else uploadPaste(safe)
     }
 
-    suspend fun uploadGist(token: String, text: String): Result<String> = withContext(Dispatchers.IO) {
+    private suspend fun uploadGist(token: String, text: String): Result<String> = withContext(Dispatchers.IO) {
         try {
             val conn = (URL("https://api.github.com/gists").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -59,7 +75,7 @@ object LogUploader {
         }
     }
 
-    suspend fun uploadPaste(text: String): Result<String> = withContext(Dispatchers.IO) {
+    private suspend fun uploadPaste(text: String): Result<String> = withContext(Dispatchers.IO) {
         try {
             val conn = (URL("https://paste.rs/").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"

@@ -48,7 +48,7 @@ class LandmarkManager {
                 out center 80;
             """.trimIndent()
             val encoded = URLEncoder.encode(query, "UTF-8")
-            DiagLog.log("Landmarks: fetch lat=%.4f lon=%.4f r=%dm".format(lat, lon, r))
+            DiagLog.log("Landmarks: fetch r=${r}m")
             val errors = ArrayList<String>()
             var sawEmpty = false
             for (endpoint in ENDPOINTS) {

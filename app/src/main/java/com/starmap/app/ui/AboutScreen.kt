@@ -130,9 +130,8 @@ fun AboutScreen(viewModel: SkyViewModel, onBack: () -> Unit) {
                 }
                 if (showDiagnostics) Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     Text(
-                        "Optional: paste a GitHub token with the 'gist' scope to upload reports " +
-                            "as a secret Gist. Stored only on this device; leave blank to use an " +
-                            "anonymous paste link instead.",
+                        "Optional: add a GitHub token with the 'gist' scope to upload reports " +
+                            "to your own GitHub account instead of paste.rs.",
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     )
@@ -148,7 +147,11 @@ fun AboutScreen(viewModel: SkyViewModel, onBack: () -> Unit) {
                     val clipboard = LocalClipboardManager.current
                     var diagStatus by remember { mutableStateOf<String?>(null) }
                     var diagLink by remember { mutableStateOf<String?>(null) }
-                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        LogUploader.destination(token.isNotBlank()) + " " + LogUploader.CONTENTS,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    )
                     OutlinedButton(onClick = {
                         scope.launch {
                             diagLink = null

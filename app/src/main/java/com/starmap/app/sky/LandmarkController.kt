@@ -53,9 +53,8 @@ class LandmarkController(
                     if (changed && sinceAttempt > 8_000) {
                         lastAttemptMs = System.currentTimeMillis()
                         DiagLog.log(
-                            "Landmarks loop: fix=%.4f,%.4f %s range=%dkm — fetching".format(
-                                fix.latitude, fix.longitude, if (fix.fromGps) "gps" else "manual", rangeKm.toInt(),
-                            ),
+                            "Landmarks loop: ${if (fix.fromGps) "gps" else "manual"} fix, " +
+                                "range=${rangeKm.toInt()}km — fetching",
                         )
                         val km = rangeKm.toInt()
                         when (val r = manager.fetch(fix.latitude, fix.longitude, (rangeKm * 1000).toInt())) {

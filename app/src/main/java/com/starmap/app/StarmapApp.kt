@@ -7,7 +7,7 @@ import android.util.Log
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
-import java.util.Date
+import java.time.Instant
 
 /** Shared crash-report formatting + the file the report is written to. */
 object CrashLog {
@@ -21,7 +21,7 @@ object CrashLog {
             append("Starmap ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\n")
             append("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
             append("Device: ${Build.MANUFACTURER} ${Build.MODEL}\n")
-            append("Time: ${Date()}\n")
+            append("Time: ${Instant.now()}\n")
             append("Thread: ${thread.name}\n\n")
             append(sw.toString())
         }
