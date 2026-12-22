@@ -25,6 +25,8 @@
     <application
         android:name=".StarmapApp"
         android:allowBackup="true"
+        android:backupAgent=".backup.StarmapBackupAgent"
+        android:fullBackupOnly="true"
         android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

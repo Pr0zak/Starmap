@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 9 to 11. The settings can hold a location, so they are only backed up when
+     the backup is encrypted with the phone's screen lock.
+     List files one by one: starmap_diag.xml holds the user's GitHub token and must never
+     be backed up. -->
+<full-backup-content>
+    <include domain="sharedpref" path="search.xml" />
+    <include domain="file" path="datastore/starmap_settings.preferences_pb"
+        requireFlags="clientSideEncryption" />
+</full-backup-content>

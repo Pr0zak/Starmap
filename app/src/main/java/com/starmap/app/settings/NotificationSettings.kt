@@ -1,6 +1,7 @@
 package com.starmap.app.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -148,6 +149,9 @@ class NotificationSettingsRepository(private val context: Context) {
         p[Keys.seenIds] = merged.takeLast(MAX_SEEN_IDS).toSet()
     }
 
+    /** After a restore: keep the choices, forget where the old phone was and what it had asked. */
+    suspend fun forgetOldPhone() = context.dataStore.edit { clearPhoneState(it) }
+
     enum class AlertBool(val key: Preferences.Key<Boolean>) {
         QuietHours(Keys.quietEnabled),
         QuietAllowEclipses(Keys.quietAllowEclipses),
@@ -169,7 +173,17 @@ class NotificationSettingsRepository(private val context: Context) {
         IssMinPeakAlt(Keys.issMinPeakAlt),
     }
 
-    private companion object {
-        const val MAX_SEEN_IDS = 400
+    internal companion object {
+        private const val MAX_SEEN_IDS = 400
+
+        /** Seen alert ids stay, so a new phone does not repeat an alert already sent. */
+        fun clearPhoneState(p: MutablePreferences) {
+            p.remove(Keys.cachedLat)
+            p.remove(Keys.cachedLon)
+            p.remove(Keys.cachedAlt)
+            p.remove(Keys.cachedAt)
+            p.remove(Keys.lastRunAt)
+            p.remove(Keys.permRequested)
+        }
     }
 }

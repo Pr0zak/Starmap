@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. The settings can hold a location, so cloud backup only runs when
+     it is encrypted with the phone's screen lock. A direct phone-to-phone copy always works.
+     List files one by one: starmap_diag.xml holds the user's GitHub token and must never
+     be backed up. -->
 <data-extraction-rules>
-    <cloud-backup>
-        <include domain="sharedpref" path="." />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="sharedpref" path="search.xml" />
+        <include domain="file" path="datastore/starmap_settings.preferences_pb" />
     </cloud-backup>
     <device-transfer>
-        <include domain="sharedpref" path="." />
+        <include domain="sharedpref" path="search.xml" />
+        <include domain="file" path="datastore/starmap_settings.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

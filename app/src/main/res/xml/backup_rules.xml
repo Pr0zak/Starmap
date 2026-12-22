@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8, which cannot say whether a backup is encrypted. The settings can hold a
+     location, so they are left out here. See xml-v28 and data_extraction_rules.xml.
+     List files one by one: starmap_diag.xml holds the user's GitHub token and must never
+     be backed up. -->
 <full-backup-content>
-    <include domain="sharedpref" path="." />
+    <include domain="sharedpref" path="search.xml" />
 </full-backup-content>
