@@ -11,8 +11,8 @@ import java.io.File
 /**
  * Downloads a release APK from GitHub and hands it to the system package
  * installer so the app can update itself in place — no reinstall, data
- * preserved. In-place update only works because every release is signed with
- * the same certificate (see keystore.properties / app/build.gradle.kts).
+ * preserved. In-place update only works because every release is signed
+ * by a key the installed version accepts (see tools/sign-release.sh).
  */
 object ApkUpdater {
 

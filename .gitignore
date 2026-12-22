@@ -14,9 +14,8 @@ captures/
 # Local config (SDK path)
 local.properties
 
-# Generic keystores are ignored, EXCEPT the project's committed release keystore
-# + properties. This is a private repo and the stable key is what enables in-place
-# in-app updates. If you make the app public, move these to GitHub Actions secrets.
+# Keystores are ignored, except the retired release key, which is public already and
+# is still needed to hand installs over to the private key (see keystore.properties).
 *.keystore
 *.jks
 keystore.properties

@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * Self-update flow: checks GitHub for a newer release and downloads its APK so the
  * app can install over itself. Owned by [SkyViewModel] and driven on its scope; the
  * UI reads the three [State]s and triggers the three actions. In-place install works
- * only because every release shares a signing certificate (see [ApkUpdater]).
+ * only because each release is signed by a key the installed one accepts (see [ApkUpdater]).
  */
 class UpdateController(
     private val app: Application,

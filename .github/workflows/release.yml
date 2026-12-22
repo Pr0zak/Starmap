@@ -28,6 +28,24 @@ jobs:
         with:
           fetch-depth: 0
 
+      # First, so a missing or wrong key stops the run before a version is tagged.
+      - name: Load the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          actual=$(keytool -exportcert -keystore "$RUNNER_TEMP/release.jks" \
+            -alias "$RELEASE_KEY_ALIAS" -storepass:env RELEASE_STORE_PASSWORD \
+            | sha256sum | cut -d' ' -f1)
+          if [ "$actual" != "$(tr -d '[:space:]' < signing/release-cert.sha256)" ]; then
+            echo "The signing key in the repository secrets is missing or is not the release key."
+            exit 1
+          fi
+
       - name: Determine version
         id: ver
         run: |
@@ -88,12 +106,21 @@ jobs:
             -PVERSION_NAME=${{ steps.ver.outputs.version }} \
             -PVERSION_CODE=${{ steps.ver.outputs.code }}
 
-      - name: Stage APK
+      - name: Sign APK
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk \
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" tools/sign-release.sh \
+            app/build/outputs/apk/release/app-release.apk \
             "dist/Starmap-${{ steps.ver.outputs.version }}.apk"
           ls -lh dist
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
