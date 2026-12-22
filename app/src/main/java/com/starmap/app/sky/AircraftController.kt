@@ -31,7 +31,19 @@ class AircraftController(
     private var tracks: List<AircraftTrack> = emptyList()
     private val history = HashMap<String, ArrayDeque<DoubleArray>>()
 
-    fun currentTracks(): List<AircraftTrack> = tracks
+    /** Aircraft heard of recently; empty once updates have failed for too long to trust them. */
+    fun currentTracks(): List<AircraftTrack> =
+        if (System.currentTimeMillis() - lastUpdateMillis > RadarMath.DROP_AFTER_MILLIS) emptyList() else tracks
+
+    /** When aircraft were last fetched successfully, or 0 if not since the layer went on. */
+    @Volatile
+    var lastUpdateMillis = 0L
+        private set
+
+    /** When the layer went on, so a first fetch that never succeeds is noticed too. */
+    @Volatile
+    var pollingSinceMillis = 0L
+        private set
 
     init {
         scope.launch {
@@ -39,6 +51,7 @@ class AircraftController(
                 val s = settings.value
                 val fix = location.value
                 if ((s.showAircraft || s.radarMode) && fix != null) {
+                    if (pollingSinceMillis == 0L) pollingSinceMillis = System.currentTimeMillis()
                     val acRange = if (s.radarMode) s.radarRangeNm.toInt() else s.aircraftRangeNm.toInt()
                     when (val r = manager.fetch(fix.latitude, fix.longitude, acRange)) {
                         is AircraftManager.Result.Ok -> {
@@ -56,6 +69,7 @@ class AircraftController(
                                     ac.emergencyText, dq.dropLast(1).toList(), now, ac.kind,
                                 )
                             }
+                            lastUpdateMillis = now
                             history.keys.retainAll(seen)
                             seenLog?.let { log ->
                                 val sightings = r.aircraft.map { ac ->
@@ -76,6 +90,8 @@ class AircraftController(
                         tracks = emptyList()
                         history.clear()
                     }
+                    lastUpdateMillis = 0L
+                    pollingSinceMillis = 0L
                     delay(2_000)
                 }
             }

@@ -121,6 +121,9 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
     /** Aircraft seen today, for the radar's log (on-device only). */
     val seenLog = SeenLog(java.io.File(app.filesDir, "seen"))
     private val aircraftController = AircraftController(settings, effectiveLocation, viewModelScope, seenLog)
+    /** Last successful aircraft update (0 if none yet), and when polling began. */
+    val aircraftUpdatedMillis: Long get() = aircraftController.lastUpdateMillis
+    val aircraftPollingSinceMillis: Long get() = aircraftController.pollingSinceMillis
     private val landmarkController = LandmarkController(settings, effectiveLocation, viewModelScope)
     val landmarkMessage: State<String?> get() = landmarkController.message
 

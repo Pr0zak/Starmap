@@ -94,6 +94,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.CloudOff
+import com.starmap.app.sky.LabelPlacer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starmap.app.astro.AstroMath
@@ -241,9 +248,24 @@ fun RadarView(
             .filter { (_, ap) -> ap.minutes <= 15f && ap.distanceKm <= 20f }
             .minByOrNull { it.second.distanceKm }
     }
+    // Checked with every sky rebuild (once a second): say so when positions stop arriving.
+    val feedWarning = remember(model, showAircraft) {
+        val now = System.currentTimeMillis()
+        val updated = viewModel.aircraftUpdatedMillis
+        val since = viewModel.aircraftPollingSinceMillis
+        when {
+            !showAircraft || since == 0L -> null
+            updated == 0L -> if (now - since > RadarMath.STALE_AFTER_MILLIS) "Can't get aircraft data. Still trying." else null
+            now - updated > RadarMath.DROP_AFTER_MILLIS -> "No aircraft updates for ${(now - updated) / 60_000L} min. Still trying."
+            now - updated > RadarMath.STALE_AFTER_MILLIS -> "Aircraft positions are ${(now - updated) / 1000L} s old"
+            else -> null
+        }
+    }
     val acPath = remember { Path() }
     val landmarks = model?.landmarks ?: emptyList()
-    val selAc by viewModel.selectedAircraft
+    // The tapped aircraft as it is now, not as it was when tapped, so its card stays current.
+    val picked by viewModel.selectedAircraft
+    val selAc = picked?.let { p -> aircraft.firstOrNull { it.icaoHex == p.icaoHex } ?: p }
     val selectedHex = selAc?.icaoHex
     // The big detail card can be dismissed while keeping the aircraft selected
     // (highlighted, with its on-scope data block). Re-shown when the selection changes.
@@ -342,6 +364,16 @@ fun RadarView(
             headsUp = null
         }
     }
+
+    // Airports, thinned out as the range grows so small fields don't fill the scope.
+    val airports = remember(runways, metars, landmarks, fixKey, rangeNm) {
+        fixNow?.let { RadarAirports.of(it.latitude, it.longitude, runways, metars, landmarks, rangeNm) }
+    }
+    // Selected and emergency aircraft get first pick of the space for labels.
+    val labelOrder = remember(sortedAircraft, selectedHex) {
+        sortedAircraft.sortedByDescending { (if (it.icaoHex == selectedHex) 2 else 0) + (if (it.isEmergency) 1 else 0) }
+    }
+    val labels = remember { LabelPlacer() }
 
     val hits = remember { mutableListOf<Pair<Offset, AircraftRender>>() }
     // The gesture handler below is set up once, so it reads the list through this.
@@ -445,7 +477,7 @@ fun RadarView(
                             val far = currentAircraft.take(10).maxOfOrNull { it.rangeKm }
                             if (far != null) {
                                 val need = far * 0.539957 * 1.15
-                                rangeNm = (NICE_RANGES_NM.firstOrNull { it >= need } ?: 150f)
+                                rangeNm = (RadarMath.RANGES_NM.firstOrNull { it >= need } ?: 150f)
                             }
                         },
                         onLongPress = { p ->
@@ -464,6 +496,7 @@ fun RadarView(
         ) {
             frameClock.longValue // redraw every frame
             hits.clear()
+            labels.reset()
             labelPaint.textSize = 10f * density
             val az = azState.floatValue
             val maxRangeKm = rangeNm * 1.852f
@@ -498,10 +531,11 @@ fun RadarView(
                 val rr = r * i / 4f
                 drawCircle(ringColor, rr, Offset(cx, cy), style = Stroke(1.2f * density))
                 val v = unit.fromKm(maxRangeKm * i / 4.0)
-                drawContext.canvas.nativeCanvas.drawText(
-                    if (v < 10) "%.1f".format(v) else "${v.roundToInt()}",
-                    cx + rr * 0.7071f + 3f * density, cy - rr * 0.7071f - 3f * density, ringPaint,
-                )
+                val text = if (v < 10) "%.1f".format(v) else "${v.roundToInt()}"
+                val tx = cx + rr * 0.7071f + 3f * density
+                val ty = cy - rr * 0.7071f - 3f * density
+                drawContext.canvas.nativeCanvas.drawText(text, tx, ty, ringPaint)
+                labels.reserve(tx, ty - 8f * density, tx + ringPaint.measureText(text), ty + 2f * density)
             }
 
             // Cardinal spokes + letters (rotate with heading-up).
@@ -514,9 +548,10 @@ fun RadarView(
                     Offset(cx + (sin(ang) * r).toFloat(), cy - (cos(ang) * r).toFloat()),
                     strokeWidth = 0.8f * density,
                 )
-                drawContext.canvas.nativeCanvas.drawText(
-                    lbl, cx + (sin(ang) * rim).toFloat(), cy - (cos(ang) * rim).toFloat() + 3f * density, ringPaint,
-                )
+                val lx = cx + (sin(ang) * rim).toFloat()
+                val ly = cy - (cos(ang) * rim).toFloat()
+                drawContext.canvas.nativeCanvas.drawText(lbl, lx, ly + 3f * density, ringPaint)
+                labels.reserve(lx - 5f * density, ly - 6f * density, lx + 5f * density, ly + 5f * density)
             }
             // Minor compass ticks every 30°.
             for (d in 30 until 360 step 30) {
@@ -534,6 +569,17 @@ fun RadarView(
                     "HDG ${az.roundToInt() % 360}°", cx, cy - r + 28f * density, ringPaint,
                 )
             }
+            ringPaint.textAlign = android.graphics.Paint.Align.LEFT
+
+            // How far the scope reaches and how old the aircraft positions are.
+            ringPaint.textAlign = android.graphics.Paint.Align.CENTER
+            val updated = viewModel.aircraftUpdatedMillis
+            val footer = unit.format(maxRangeKm.toDouble()) +
+                (if (showAircraft && updated > 0L) "  ·  updated ${ageLabel(System.currentTimeMillis() - updated)}" else "")
+            val footerY = cy + r - 26f * density
+            val footerHalf = ringPaint.measureText(footer) / 2f
+            drawContext.canvas.nativeCanvas.drawText(footer, cx, footerY, ringPaint)
+            labels.reserve(cx - footerHalf, footerY - 8f * density, cx + footerHalf, footerY + 2f * density)
             ringPaint.textAlign = android.graphics.Paint.Align.LEFT
 
             // Where the phone (and the sky view) is pointing, as a faint wedge.
@@ -597,7 +643,7 @@ fun RadarView(
             if (showPois) {
                 for (lm in landmarks) {
                     val dist = lm.distanceKm
-                    if (dist > maxRangeKm) continue
+                    if (dist > maxRangeKm || airports?.hides(lm) == true) continue
                     val o = proj(lm.enu[0] * dist, lm.enu[1] * dist)
                     val col = when (lm.type) {
                         "airport" -> Color(0xFF80C8FF)
@@ -608,28 +654,26 @@ fun RadarView(
                 }
             }
 
-            // Runways and surface wind at airports in range.
-            if (settings.radarAirports && fix != null) {
-                for (rw in runways) {
-                    val (e1, n1) = groundEnu(fix.latitude, fix.longitude, rw.lat1, rw.lon1)
-                    if (hypot(e1, n1) > maxRangeKm) continue
-                    val (e2, n2) = groundEnu(fix.latitude, fix.longitude, rw.lat2, rw.lon2)
+            // Runways and surface wind at airports in range. Their labels come later, after
+            // the aircraft have had theirs.
+            val shownAirports = airports?.takeIf { settings.radarAirports }
+            if (shownAirports != null) {
+                for (rw in shownAirports.runways) {
+                    if (hypot(rw.e1, rw.n1) > maxRangeKm) continue
                     drawLine(
-                        Color(0xD99FB6D8), proj(e1, n1), proj(e2, n2),
+                        Color(0xD99FB6D8), proj(rw.e1, rw.n1), proj(rw.e2, rw.n2),
                         strokeWidth = 3f * density, cap = StrokeCap.Round,
                     )
                 }
-                for (st in metars) {
-                    val (e, n) = groundEnu(fix.latitude, fix.longitude, st.lat, st.lon)
-                    if (hypot(e, n) > maxRangeKm) continue
-                    drawWindBarb(proj(e, n), st, a, density, labelPaint)
+                for (st in shownAirports.stations) {
+                    if (hypot(st.eastKm, st.northKm) > maxRangeKm) continue
+                    drawWindBarb(proj(st.eastKm, st.northKm), st.item, a, density)
                 }
             }
 
             // Aircraft: dead-reckoned blip, trail, velocity leader, chevron.
             val acPos = FloatArray(3)
             val acNow = System.currentTimeMillis()
-            val taken = ArrayList<android.graphics.RectF>(48)
             val selRoute = viewModel.selectedRoute.value
 
             // Selected flight's great-circle route, the part near the scope.
@@ -655,7 +699,7 @@ fun RadarView(
                 }
             }
 
-            for (ac in if (showAircraft) sortedAircraft else emptyList()) {
+            for (ac in if (showAircraft) labelOrder else emptyList()) {
                 val ft = ac.altitudeMeters / 0.3048
                 ac.positionInto(acNow, acPos)
                 val eKm = acPos[0]
@@ -663,12 +707,15 @@ fun RadarView(
                 if (hypot(eKm, nKm) > maxRangeKm) continue
                 val o = proj(eKm, nKm)
                 hits.add(o to ac)
-                val col = aircraftColor(ac)
+                // Planes fade as their last position ages, before being dropped altogether.
+                val fresh = RadarMath.freshness(acNow - ac.updatedAtMillis)
+                val col = aircraftColor(ac).copy(alpha = fresh)
+                labels.reserve(o.x - 5f * density, o.y - 5f * density, o.x + 5f * density, o.y + 5f * density)
                 // Afterglow just behind the sweep beam.
                 if (!sweepDeg.isNaN()) {
                     val blipDeg = ((Math.toDegrees(atan2((o.x - cx).toDouble(), (cy - o.y).toDouble())) + 360.0) % 360.0).toFloat()
                     val behind = ((sweepDeg - blipDeg) % 360f + 360f) % 360f
-                    if (behind < 50f) drawCircle(col.copy(alpha = 0.45f * (1f - behind / 50f)), 11f * density, o)
+                    if (behind < 50f) drawCircle(col.copy(alpha = fresh * 0.45f * (1f - behind / 50f)), 11f * density, o)
                 }
                 // Closest approach, for the pass worth pointing out and the selected plane.
                 if (ac.icaoHex == selectedHex || ac.icaoHex == nextPass?.first?.icaoHex) {
@@ -680,13 +727,10 @@ fun RadarView(
                         drawCircle(Hud.Gold, 5f * density, cp, style = Stroke(1.6f * density))
                         labelPaint.color = Color(0xFFFFE08A).toArgb()
                         val txt = "${unit.format(ap.distanceKm.toDouble())} · ${ap.minutes.roundToInt().coerceAtLeast(1)} min"
-                        drawContext.canvas.nativeCanvas.drawText(txt, cp.x + 8f * density, cp.y - 6f * density, labelPaint)
-                        taken.add(
-                            android.graphics.RectF(
-                                cp.x + 8f * density, cp.y - 16f * density,
-                                cp.x + 8f * density + labelPaint.measureText(txt), cp.y - 3f * density,
-                            ),
-                        )
+                        val textWidth = labelPaint.measureText(txt)
+                        if (labels.placeBeside(cp.x, cp.y, textWidth, 11f * density, 8f * density, size.width)) {
+                            drawContext.canvas.nativeCanvas.drawText(txt, labels.placedX, labels.placedY, labelPaint)
+                        }
                     }
                 }
 
@@ -703,13 +747,13 @@ fun RadarView(
                         val p0 = prev
                         if (p0 != null) {
                             val frac = if (pts > 0) (j / 3).toFloat() / pts else 0f
-                            drawLine(col.copy(alpha = 0.12f + 0.40f * frac), p0, to, strokeWidth = 1.4f * density)
+                            drawLine(col.copy(alpha = fresh * (0.12f + 0.40f * frac)), p0, to, strokeWidth = 1.4f * density)
                         }
                         prev = to
                     }
                     j += 3
                 }
-                prev?.let { drawLine(col.copy(alpha = 0.55f), it, o, strokeWidth = 1.4f * density) }
+                prev?.let { drawLine(col.copy(alpha = fresh * 0.55f), it, o, strokeWidth = 1.4f * density) }
 
                 val theta = Math.toRadians(ac.trackDeg) - a
                 val s = 6f * density
@@ -718,7 +762,7 @@ fun RadarView(
                 // Velocity leader line: roughly one minute ahead, scaled by ground speed.
                 val leadPx = (ac.groundSpeedKts * 1.852 / 60.0).toFloat() * scale
                 if (leadPx > 1f) {
-                    drawLine(col.copy(alpha = 0.5f), o, dir(theta, leadPx), strokeWidth = 1.2f * density)
+                    drawLine(col.copy(alpha = fresh * 0.5f), o, dir(theta, leadPx), strokeWidth = 1.2f * density)
                 }
                 val tip = dir(theta, s)
                 val bl = dir(theta + 2.6, s * 0.85f)
@@ -744,7 +788,11 @@ fun RadarView(
                         for (m in intArrayOf(1, 2, 5)) {
                             val tp = dir(theta, kmPerMin * m * scale)
                             drawCircle(Hud.Gold, 3f * density, tp)
-                            drawContext.canvas.nativeCanvas.drawText("${m}m", tp.x + 5f * density, tp.y + 12f * density, labelPaint)
+                            val mark = "${m}m"
+                            val markWidth = labelPaint.measureText(mark)
+                            if (labels.placeBeside(tp.x, tp.y, markWidth, 11f * density, 5f * density, size.width)) {
+                                drawContext.canvas.nativeCanvas.drawText(mark, labels.placedX, labels.placedY, labelPaint)
+                            }
                         }
                     }
                 }
@@ -778,12 +826,12 @@ fun RadarView(
                     val bx = (o.x + 10f * density)
                         .coerceAtMost(size.width - bw - 6f * density).coerceAtLeast(4f * density)
                     val by = (o.y - 8f * density - lines.size * lh).coerceAtLeast(12f * density)
-                    val blockRect = android.graphics.RectF(
-                        bx - 4f * density, by - 11f * density,
-                        bx + bw + 4f * density, by + lines.size * lh,
-                    )
+                    val left = bx - 4f * density
+                    val top = by - 11f * density
+                    val right = bx + bw + 4f * density
+                    val bottom = by + lines.size * lh
                     // Unselected blocks (full-label mode) skip rather than overlap.
-                    if (ac.icaoHex != selectedHex && taken.any { android.graphics.RectF.intersects(it, blockRect) }) {
+                    if (ac.icaoHex != selectedHex && !labels.fits(left, top, right, bottom)) {
                         labelPaint.textSize = 10f * density
                         continue
                     }
@@ -798,64 +846,77 @@ fun RadarView(
                         drawContext.canvas.nativeCanvas.drawText(ln, bx, yy, labelPaint)
                         yy += lh
                     }
-                    taken.add(
-                        android.graphics.RectF(
-                            bx - 4f * density, by - 11f * density,
-                            bx + bw + 4f * density, by + lines.size * lh,
-                        ),
-                    )
+                    labels.reserve(left, top, right, bottom)
                     labelPaint.textSize = 10f * density
                 } else {
                     val name = ac.callsign.ifBlank { ac.typeCode.ifBlank { "?" } }
                     val text = if (labelMode == 0) name else "$name  FL${(ft / 100).roundToInt()}$vr"
                     val tw = labelPaint.measureText(text)
-                    val lx = o.x + 7f * density
-                    val ly = o.y - 4f * density
-                    val rect = android.graphics.RectF(lx, ly - 9f * density, lx + tw, ly + 2f * density)
-                    if (ac.isEmergency || taken.none { android.graphics.RectF.intersects(it, rect) }) {
-                        taken.add(rect)
+                    val placed = labels.placeBeside(o.x, o.y, tw, 11f * density, 7f * density, size.width)
+                    if (placed || ac.isEmergency) {
                         labelPaint.color = col.toArgb()
-                        drawContext.canvas.nativeCanvas.drawText(text, lx, ly, labelPaint)
+                        drawContext.canvas.nativeCanvas.drawText(
+                            text,
+                            if (placed) labels.placedX else o.x + 7f * density,
+                            if (placed) labels.placedY else o.y - 4f * density,
+                            labelPaint,
+                        )
                     }
                 }
             }
 
-            // Landmark names go last, into whatever space the aircraft labels left:
-            // towns before airports before masts, nearest first. The rest stay as dots.
-            var hiddenLabels = 0
+            // Airport winds next, in the space the aircraft left.
+            if (shownAirports != null) {
+                labelPaint.color = Color(0xE6E7ECF6).toArgb()
+                // Keep every label off the barbs themselves: the staff points into the wind,
+                // with its feathers on the clockwise side.
+                for (st in shownAirports.stations) {
+                    val wind = st.item.dirDeg
+                    if (wind == null || st.item.speedKt < 3 || hypot(st.eastKm, st.northKm) > maxRangeKm) continue
+                    val at = proj(st.eastKm, st.northKm)
+                    val th = Math.toRadians(wind.toDouble()) - a
+                    val ux = sin(th).toFloat() * density
+                    val uy = -cos(th).toFloat() * density
+                    val tipX = at.x + ux * 24f
+                    val tipY = at.y + uy * 24f
+                    val featherX = tipX - uy * 9f
+                    val featherY = tipY + ux * 9f
+                    labels.reserve(
+                        minOf(at.x, tipX, featherX), minOf(at.y, tipY, featherY),
+                        maxOf(at.x, tipX, featherX), maxOf(at.y, tipY, featherY),
+                    )
+                }
+                for (st in shownAirports.stations) {
+                    if (hypot(st.eastKm, st.northKm) > maxRangeKm) continue
+                    val at = proj(st.eastKm, st.northKm)
+                    val text = windLabel(st.item)
+                    if (labels.placeBeside(at.x, at.y, labelPaint.measureText(text), 11f * density, 6f * density, size.width)) {
+                        drawContext.canvas.nativeCanvas.drawText(text, labels.placedX, labels.placedY, labelPaint)
+                    }
+                }
+            }
+
+            // Landmark names go last, into whatever space is left: airports before towns
+            // before masts, nearest first. The rest stay as dots.
             if (showPois) {
-                fun rank(type: String) = when (type) { "city" -> 0; "airport" -> 1; else -> 2 }
+                fun rank(type: String) = when (type) { "airport" -> 0; "city" -> 1; else -> 2 }
                 labelPaint.textSize = 9.5f * density
                 for (lm in landmarks.sortedWith(compareBy({ rank(it.type) }, { it.distanceKm }))) {
                     val dist = lm.distanceKm
-                    if (dist > maxRangeKm) continue
+                    if (dist > maxRangeKm || airports?.hides(lm) == true) continue
                     val o = proj(lm.enu[0] * dist, lm.enu[1] * dist)
-                    val tw = labelPaint.measureText(lm.name)
-                    val lx = o.x + 5f * density
-                    val ly = o.y + 3.5f * density
-                    val rect = android.graphics.RectF(lx - 2f, ly - 9f * density, lx + tw + 2f, ly + 2.5f * density)
-                    if (taken.none { android.graphics.RectF.intersects(it, rect) }) {
-                        taken.add(rect)
+                    if (labels.placeBeside(o.x, o.y, labelPaint.measureText(lm.name), 10f * density, 5f * density, size.width)) {
                         val col = when (lm.type) {
                             "airport" -> Color(0xFF80C8FF)
                             "tower" -> Color(0xFFFF9E80)
                             else -> Color(0xFFFFE082)
                         }
                         labelPaint.color = col.copy(alpha = 0.85f).toArgb()
-                        drawContext.canvas.nativeCanvas.drawText(lm.name, lx, ly, labelPaint)
-                    } else {
-                        hiddenLabels++
+                        drawContext.canvas.nativeCanvas.drawText(lm.name, labels.placedX, labels.placedY, labelPaint)
                     }
                 }
                 labelPaint.textSize = 10f * density
             }
-            ringPaint.textAlign = android.graphics.Paint.Align.CENTER
-            drawContext.canvas.nativeCanvas.drawText(
-                unit.format(maxRangeKm.toDouble()) +
-                    (if (hiddenLabels > 0) "  ·  $hiddenLabels names hidden" else ""),
-                cx, cy + r - 26f * density, ringPaint,
-            )
-            ringPaint.textAlign = android.graphics.Paint.Align.LEFT
         }
 
         // Tap anywhere outside the basemap/weather menu to dismiss it.
@@ -1004,7 +1065,9 @@ fun RadarView(
             // Heads-up banner, else the next close pass as a tappable chip.
             val banner = headsUp
             if (banner != null) {
-                RadarChip(banner, Icons.Filled.NotificationsActive, Hud.Gold) {}
+                RadarChip(banner, Icons.Filled.NotificationsActive, Hud.Gold, onClick = null)
+            } else if (feedWarning != null) {
+                RadarChip(feedWarning, Icons.Filled.CloudOff, Color(0xFFFFB74D), onClick = null)
             } else {
                 nextPass?.let { (ac, ap) ->
                     val (_, apAz) = RadarMath.lookAngles(floatArrayOf(ap.eastKm, ap.northKm, 0f).let { v ->
@@ -1033,19 +1096,27 @@ fun RadarView(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).height(if (landscape) 84.dp else 104.dp),
                 )
             }
-            // Label detail and units, tucked just above the drawer (hidden under a card).
+            // Label detail, units and range, tucked just above the drawer (hidden under a card).
             if (selAc == null || detailsHidden) Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SmallToggle("Labels: " + listOf("callsign", "+ altitude", "full")[labelMode]) {
-                    viewModel.setInt(IntSetting.RadarLabelMode, (labelMode + 1) % 3)
+                SmallToggle(
+                    "Labels: " + listOf("name", "+alt", "full")[labelMode],
+                    "Aircraft labels: " + listOf("callsign", "callsign and altitude", "full details")[labelMode],
+                ) { viewModel.setInt(IntSetting.RadarLabelMode, (labelMode + 1) % 3) }
+                SmallToggle(unit.label, "Distance unit: ${unit.label}") {
+                    viewModel.setInt(IntSetting.RadarUnits, (settings.radarUnits + 1) % 3)
                 }
-                SmallToggle(unit.label) { viewModel.setInt(IntSetting.RadarUnits, (settings.radarUnits + 1) % 3) }
                 Spacer(Modifier.weight(1f))
-                SmallToggle("Fit") {
+                val wider = RadarMath.nextRange(rangeNm, zoomIn = false)
+                val closer = RadarMath.nextRange(rangeNm, zoomIn = true)
+                SmallToggle("−", "Zoom out", enabled = wider != null) { wider?.let { rangeNm = it } }
+                SmallToggle("+", "Zoom in", enabled = closer != null) { closer?.let { rangeNm = it } }
+                SmallToggle("Fit", "Fit the nearest ten aircraft") {
                     sortedAircraft.take(10).maxOfOrNull { it.rangeKm }?.let { far ->
-                        rangeNm = NICE_RANGES_NM.firstOrNull { it >= far * 0.539957 * 1.15 } ?: 150f
+                        rangeNm = RadarMath.RANGES_NM.firstOrNull { it >= far * 0.539957 * 1.15 } ?: 150f
                     }
                 }
             }
@@ -1156,7 +1227,6 @@ private fun DrawScope.drawWindBarb(
     st: Metar.Station,
     scopeRot: Double,
     density: Float,
-    paint: android.graphics.Paint,
 ) {
     val c = Color(0xFFE7ECF6)
     val speed = st.speedKt
@@ -1198,26 +1268,29 @@ private fun DrawScope.drawWindBarb(
         }
     }
     drawCircle(c, 2.5f * density, at)
-    val label = st.icao + "  " + when {
-        speed < 3 -> "calm"
-        dir == null -> "VRB ${speed} kt"
-        else -> compassLabel(dir.toFloat()) + " $speed" + (st.gustKt?.let { "G$it" } ?: "") + " kt"
-    }
-    paint.color = c.copy(alpha = 0.9f).toArgb()
-    drawContext.canvas.nativeCanvas.drawText(label, at.x + 6f * density, at.y + 14f * density, paint)
 }
 
-/** Range steps (nm) that "Fit" and double-tap snap to. */
-private val NICE_RANGES_NM = floatArrayOf(5f, 10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f, 80f, 100f, 120f, 150f).toList()
+/** "KMCI  S 24G35 kt": the station, where its wind comes from, and how strong. */
+private fun windLabel(st: Metar.Station): String = st.icao + "  " + when {
+    st.speedKt < 3 -> "calm"
+    st.dirDeg == null -> "VRB ${st.speedKt} kt"
+    else -> compassLabel(st.dirDeg.toFloat()) + " ${st.speedKt}" + (st.gustKt?.let { "G$it" } ?: "") + " kt"
+}
+
+/** "8 s ago", "2 min ago". */
+private fun ageLabel(millis: Long): String {
+    val s = (millis / 1000).coerceAtLeast(0)
+    return if (s < 60) "$s s ago" else "${s / 60} min ago"
+}
 
 /** A glass status chip centred under the top controls. */
 @Composable
-private fun RadarChip(text: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
+private fun RadarChip(text: String, icon: ImageVector, tint: Color, onClick: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
                 .glass(RoundedCornerShape(50))
-                .clickable(onClick = onClick)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1228,18 +1301,32 @@ private fun RadarChip(text: String, icon: ImageVector, tint: Color, onClick: () 
     }
 }
 
-/** A small glass button for radar view options (label detail, units, fit). */
+/**
+ * A small glass button for radar view options (label detail, units, range). It looks
+ * compact but takes taps over a full-size target. [description] is what TalkBack reads.
+ */
 @Composable
-private fun SmallToggle(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Hud.TextDim,
-        fontSize = 11.5.sp,
+private fun SmallToggle(label: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
         modifier = Modifier
-            .glass(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .sizeIn(minWidth = 44.dp, minHeight = 48.dp)
+            .clearAndSetSemantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (enabled) Hud.Text else Hud.TextDim.copy(alpha = 0.4f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .glass(RoundedCornerShape(50))
+                .widthIn(min = 40.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
 }
 
 /** Frame time relative to now, e.g. "now", "−40m" (past), "+10m" (nowcast). */
@@ -1316,7 +1403,7 @@ internal fun altColor(ft: Double): Color {
 }
 
 /** (East, North) kilometres of (lat,lon) relative to the observer. */
-private fun groundEnu(obsLat: Double, obsLon: Double, lat: Double, lon: Double): Pair<Float, Float> {
+internal fun groundEnu(obsLat: Double, obsLon: Double, lat: Double, lon: Double): Pair<Float, Float> {
     val la1 = Math.toRadians(obsLat)
     val la2 = Math.toRadians(lat)
     val dLon = Math.toRadians(lon - obsLon)

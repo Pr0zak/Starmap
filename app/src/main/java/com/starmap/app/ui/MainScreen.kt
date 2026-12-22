@@ -519,7 +519,9 @@ private fun SkyScreen(
             val selPhoto by viewModel.selectedPhoto
             val followingState by viewModel.followActive
             val followHex by viewModel.followAircraftHex
-            selAc?.let { ac ->
+            selAc?.let { tapped ->
+                // Show the aircraft as it is now, not as it was when tapped.
+                val ac = model?.aircraft?.firstOrNull { it.icaoHex == tapped.icaoHex } ?: tapped
                 AircraftInfoCard(
                     ac, selRoute, selPhoto,
                     tracking = followHex == ac.icaoHex,

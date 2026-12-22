@@ -78,6 +78,47 @@ object RadarMath {
         return Progress((flown / (flown + left)).toFloat().coerceIn(0f, 1f), left, eta)
     }
 
+    /** Range steps (nm) that "Fit", double-tap and the zoom buttons snap to. */
+    val RANGES_NM: List<Float> = listOf(5f, 10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f, 80f, 100f, 120f, 150f)
+
+    /** The next range step in or out from [rangeNm], or null at the end of the scale. */
+    fun nextRange(rangeNm: Float, zoomIn: Boolean): Float? =
+        if (zoomIn) RANGES_NM.lastOrNull { it < rangeNm - 0.1f } else RANGES_NM.firstOrNull { it > rangeNm + 0.1f }
+
+    /** Aircraft not heard of for this long are taken off the screen. */
+    const val DROP_AFTER_MILLIS = 90_000L
+
+    /** Positions older than this are called out as out of date. Updates come every 12 s. */
+    const val STALE_AFTER_MILLIS = 30_000L
+
+    /** How solid to draw a plane last heard of [ageMillis] ago: full, then fading out. */
+    fun freshness(ageMillis: Long): Float {
+        val gone = (ageMillis - STALE_AFTER_MILLIS).toFloat() / (DROP_AFTER_MILLIS - STALE_AFTER_MILLIS)
+        return (1f - 0.75f * gone).coerceIn(0.25f, 1f)
+    }
+
+    /**
+     * The shortest runway worth showing at a given range: everything close in, then only
+     * paved-field lengths, then only airports that take airliners.
+     */
+    fun minRunwayMeters(rangeNm: Float): Double = when {
+        rangeNm <= 15f -> 0.0
+        rangeNm <= 30f -> 900.0
+        else -> 1_800.0
+    }
+
+    /** Something at ([eastKm], [northKm]) competing for space, the higher [weight] winning. */
+    class Spot<T>(val item: T, val eastKm: Float, val northKm: Float, val weight: Double)
+
+    /** Keeps the weightiest spots that are at least [spacingKm] apart. */
+    fun <T> spread(spots: List<Spot<T>>, spacingKm: Float): List<Spot<T>> {
+        val kept = ArrayList<Spot<T>>()
+        for (s in spots.sortedByDescending { it.weight }) {
+            if (kept.none { hypot(it.eastKm - s.eastKm, it.northKm - s.northKm) < spacingKm }) kept.add(s)
+        }
+        return kept
+    }
+
     /** Radar distance units, matching the radarUnits setting (0 nm, 1 mi, 2 km). */
     enum class Unit(val label: String, val perKm: Double) {
         NauticalMiles("nm", 0.539957), Miles("mi", 0.621371), Kilometres("km", 1.0);
