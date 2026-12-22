@@ -4,6 +4,7 @@ import com.starmap.app.astro.Asteroids
 import com.starmap.app.astro.Comets
 import com.starmap.app.astro.Constellation
 import com.starmap.app.astro.Messier
+import com.starmap.app.astro.MeteorShowers
 import com.starmap.app.astro.StarCatalog
 
 /**
@@ -59,6 +60,14 @@ class SearchIndex {
         out.add(SearchEntry(SearchTarget.SpecialT("Sun"), "Sun", "Solar System", "sun"))
         out.add(SearchEntry(SearchTarget.SpecialT("Moon"), "Moon", "Solar System", "moon"))
         out.add(SearchEntry(SearchTarget.SpecialT("ISS"), "ISS (Space Station)", "Satellite", "iss space station"))
+        // Demoted, or "leo" would find the Leonids before Leo.
+        for (s in MeteorShowers.all) {
+            out.add(
+                SearchEntry(
+                    SearchTarget.ShowerT(s.name), s.name, "Meteor shower", FuzzySearch.normalize(s.name), demote = 200,
+                ),
+            )
+        }
         for (c in constellations) {
             val alias = constellationAliases[c.abbr.lowercase()] ?: ""
             out.add(

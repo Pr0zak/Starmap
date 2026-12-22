@@ -6,7 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
-import com.starmap.app.events.SkyEventKind
+import com.starmap.app.events.SkyEvent
 
 /**
  * The two notification channels sky alerts use.
@@ -27,10 +27,8 @@ object NotificationChannels {
     /** Eclipses only — once or twice a year, and worth interrupting for. */
     const val RARE = "sky_rare_v1"
 
-    fun channelFor(kind: SkyEventKind): String = when (kind) {
-        SkyEventKind.LunarEclipse, SkyEventKind.SolarEclipse -> RARE
-        else -> TONIGHT
-    }
+    /** An eclipse that can't be seen from here is only information, so it stays silent. */
+    fun channelFor(event: SkyEvent): String = if (event.isVisibleEclipse) RARE else TONIGHT
 
     /**
      * Created lazily rather than at app start: someone who never turns alerts on should

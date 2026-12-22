@@ -4,8 +4,10 @@ import com.starmap.app.astro.AstroMath
 import com.starmap.app.astro.MeteorShowers
 import com.starmap.app.astro.Planets
 import com.starmap.app.astro.SunMoon
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.asin
@@ -45,6 +47,9 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
      *
      * A null [observer] means the location is unknown: only events that are the same
      * everywhere on Earth come back, and they say nothing about altitude or direction.
+     *
+     * [nowMillis] is the real present moment. It differs from [fromMillis] when a delivery
+     * looks back a few days for its event, and decides whether a night is still "tomorrow".
      */
     fun events(
         observer: Observer?,
@@ -52,13 +57,14 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
         toMillis: Long,
         prefs: AlertPrefs,
         issPasses: List<IssPass> = emptyList(),
+        nowMillis: Long = fromMillis,
     ): List<SkyEvent> {
         if (toMillis <= fromMillis) return emptyList()
         val obs = observer?.takeIf { it.isUsable }
         val zone = obs?.zone ?: ZoneId.of("UTC")
         val out = ArrayList<SkyEvent>()
 
-        if (prefs[AlertType.MeteorPeak]) out += meteorPeaks(obs, zone, fromMillis, toMillis, prefs)
+        if (prefs[AlertType.MeteorPeak]) out += meteorPeaks(obs, zone, fromMillis, toMillis, nowMillis, prefs)
         if (prefs[AlertType.Eclipse]) out += eclipses(obs, zone, fromMillis, toMillis)
         if (prefs[AlertType.Conjunction]) out += conjunctions(obs, zone, fromMillis, toMillis, prefs)
         if (prefs[AlertType.PlanetEvent]) out += planetEvents(obs, zone, fromMillis, toMillis, prefs)
@@ -129,6 +135,15 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
         return base - leadDays.coerceIn(0, 7) * 24L * 3_600_000L
     }
 
+    /**
+     * How many nights lie between reading an alert at [readAtMillis] and the night of
+     * [nightKey]. The small hours still belong to the night before.
+     */
+    private fun nightsUntil(nightKey: LocalDate, readAtMillis: Long, zone: ZoneId): Int {
+        val readingNight = Instant.ofEpochMilli(readAtMillis - 4 * 3_600_000L).atZone(zone).toLocalDate()
+        return ChronoUnit.DAYS.between(readingNight, nightKey).toInt().coerceAtLeast(0)
+    }
+
     private fun confidenceFor(obs: Observer?, base: Confidence = Confidence.Firm): Confidence =
         if (obs == null || obs.isStale) Confidence.Approximate else base
 
@@ -139,6 +154,7 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
         zone: ZoneId,
         fromMillis: Long,
         toMillis: Long,
+        nowMillis: Long,
         prefs: AlertPrefs,
     ): List<SkyEvent> {
         if (obs == null) return emptyList() // a radiant you can't place is not worth sending
@@ -206,10 +222,11 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
                 val where = if (stale) "" else " in the ${EventText.compass(az.azimuthDeg)}"
                 val sharp = shower.name in SHARP_PEAKED
 
-                // The alert is delivered `leadDays` ahead, so "tonight" is only true when
-                // that is zero. The wording has to follow the lead or it names the wrong
-                // night along with times that belong to a different one.
-                val lead = prefs.leadDays.coerceIn(0, 7)
+                // Normally the alert goes out `leadDays` ahead, but it can be later: alerts
+                // switched on the day before, or a phone that was off. The wording follows
+                // the moment it is read, or it names the wrong night.
+                val deliverAt = deliveryFor(night, night.nightKey, zone, prefs.leadDays)
+                val lead = nightsUntil(night.nightKey, maxOf(deliverAt, nowMillis), zone)
                 val whenNight = when (lead) {
                     0 -> "tonight"
                     1 -> "tomorrow night"
@@ -252,7 +269,7 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
                         peakMillis = bestAltAt,
                         windowStartMillis = dusk,
                         windowEndMillis = dawn,
-                        deliverAtMillis = deliveryFor(night, night.nightKey, zone, prefs.leadDays),
+                        deliverAtMillis = deliverAt,
                         validUntilMillis = dawn,
                         priority = if (shower.zhr >= 50) 70 else 40,
                         title = "${shower.name} peak $whenNight",
@@ -398,34 +415,21 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
         val peak = millis(tMin)
         if (peak !in fromMillis..toMillis) return null
 
-        var visible = true
-        var placeText = ""
-        if (obs != null && !obs.isStale) {
-            val topo = SunMoon.moon(tMin, obs.latDeg, AstroMath.lstDegrees(tMin, obs.lonDeg))
-            val h = altAz(topo.raDeg, topo.decDeg, tMin, obs.latDeg, obs.lonDeg)
-            visible = h.altitudeDeg > 0
-            placeText = if (visible) {
-                ", with the Moon ${EventText.placeInSky(h.azimuthDeg, h.altitudeDeg)}"
-            } else {
-                ", when the Moon is ${EventText.degrees(-h.altitudeDeg)} below your horizon"
-            }
-        }
-
         // How long the Moon stays inside the shadow, bisected on the same separation curve
         // the magnitude came from and then bucketed. The model supports a band, never a
         // contact time, so the wording stays a band.
-        val innerRadius = if (type == "Total") umbra - semiMoon else umbra + semiMoon
-        fun contact(direction: Int): Double {
+        fun contact(direction: Int, radius: Double): Double {
             var lo = tMin
             var hi = tMin + direction * 0.25
-            if (sepFromAntisolar(hi) < innerRadius) return hi
+            if (sepFromAntisolar(hi) < radius) return hi
             repeat(60) {
                 val mid = 0.5 * (lo + hi)
-                if (sepFromAntisolar(mid) < innerRadius) lo = mid else hi = mid
+                if (sepFromAntisolar(mid) < radius) lo = mid else hi = mid
             }
             return 0.5 * (lo + hi)
         }
-        val shadowMinutes = (contact(1) - contact(-1)) * 1440.0
+        val innerRadius = if (type == "Total") umbra - semiMoon else umbra + semiMoon
+        val shadowMinutes = (contact(1, innerRadius) - contact(-1, innerRadius)) * 1440.0
         val span = when {
             shadowMinutes <= 45.0 -> "under an hour"
             shadowMinutes <= 75.0 -> "about an hour"
@@ -434,10 +438,53 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
             else -> "over three hours"
         }
 
+        // Visible means the Moon is up at any point while the shadow is on it, not only at
+        // the deepest moment: it can rise already eclipsed, or set before the middle.
+        var upAtPeak = true
+        var placeText = ""
+        var firstSeen: Long? = null
+        var lastSeen: Long? = null
+        if (obs != null && !obs.isStale) {
+            fun moonInSky(atMillis: Long): AstroMath.Horizontal {
+                val j = jd(atMillis)
+                val topo = SunMoon.moon(j, obs.latDeg, AstroMath.lstDegrees(j, obs.lonDeg))
+                return altAz(topo.raDeg, topo.decDeg, j, obs.latDeg, obs.lonDeg)
+            }
+            val h = moonInSky(peak)
+            upAtPeak = h.altitudeDeg > 0
+            placeText = if (upAtPeak) {
+                ", with the Moon ${EventText.placeInSky(h.azimuthDeg, h.altitudeDeg)}"
+            } else {
+                ", when the Moon is ${EventText.degrees(-h.altitudeDeg)} below your horizon"
+            }
+            // Ten minutes are trimmed off each end, where the bite is too small to see.
+            val trim = 10 * 60_000L
+            var t = millis(contact(-1, umbra + semiMoon)) + trim
+            val end = millis(contact(1, umbra + semiMoon)) - trim
+            while (t <= end) {
+                if (moonInSky(t).altitudeDeg > 0) {
+                    if (firstSeen == null) firstSeen = t
+                    lastSeen = t
+                }
+                t += 5 * 60_000L
+            }
+        }
+        val from = firstSeen
+        val until = lastSeen
+        val partOnly = !upAtPeak && from != null && until != null
+        val visible = upAtPeak || partOnly
+
         val title = if (visible) "$type lunar eclipse tonight" else "$type lunar eclipse — not visible from here"
         val body = buildString {
             append("Deepest around ${EventText.clock(peak, zone)}$placeText. ")
-            if (visible) {
+            if (partOnly) {
+                if (from!! > peak) {
+                    append("The Moon rises around ${EventText.clock(from, zone)} with Earth's shadow still on it. ")
+                } else {
+                    append("You can see the earlier part, until the Moon sets around ${EventText.clock(until!!, zone)}. ")
+                }
+                append("You need a clear, flat horizon. Safe to look at with no equipment at all.")
+            } else if (visible) {
                 if (type == "Total") {
                     append("The Moon sits fully inside Earth's shadow for $span and turns a deep red. ")
                 } else {
@@ -454,15 +501,16 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
             kind = SkyEventKind.LunarEclipse,
             subject = "Moon",
             peakMillis = peak,
-            windowStartMillis = peak - 2 * 3_600_000L,
-            windowEndMillis = peak + 2 * 3_600_000L,
+            windowStartMillis = if (partOnly) from!! else peak - 2 * 3_600_000L,
+            windowEndMillis = if (partOnly) until!! else peak + 2 * 3_600_000L,
             deliverAtMillis = peak - 5 * 3_600_000L,
-            validUntilMillis = peak + 3_600_000L,
-            priority = if (type == "Total") 95 else 75,
+            validUntilMillis = if (partOnly) until!! else peak + 3_600_000L,
+            priority = if (!visible) UNSEEN_ECLIPSE_PRIORITY else if (type == "Total") 95 else 75,
             title = title,
             body = body,
             confidence = Confidence.Firm,
             requiresLocation = false,
+            visibleHere = visible,
             detail = mapOf("umbralMagnitude" to umbralMagnitude, "betaDeg" to beta),
         )
     }
@@ -519,6 +567,7 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
         var localPeak = peakGlobal
         var localText: String
         var priority = 60
+        var visible = true // unknown counts as visible until a location says otherwise
         var title = "$globalType solar eclipse today — not from here"
 
         if (obs != null && !obs.isStale) {
@@ -568,6 +617,8 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
                     }
                 }
             } else {
+                visible = false
+                priority = UNSEEN_ECLIPSE_PRIORITY
                 localText = "It is not visible from where you are — this one runs across another part of the world. "
             }
         } else {
@@ -592,6 +643,7 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
             body = body,
             confidence = Confidence.Approximate,
             requiresLocation = false,
+            visibleHere = visible,
             detail = mapOf("gammaDeg" to gamma, "sizeRatio" to ratio, "axisMissRe" to axisMissRe),
         )
     }
@@ -871,7 +923,7 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
                         val pAt = Planets.positions(jd(at)).first { it.name == planet }
                         val h = altAz(pAt.raDeg, pAt.decDeg, jd(at), obs.latDeg, obs.lonDeg)
                         if (h.altitudeDeg < 5.0) return@scanMinima // too low to be worth mentioning
-                        viewText = " Half an hour after ${if (east) "sunset" else "sunrise"} it is " +
+                        viewText = " Half an hour ${if (east) "after sunset" else "before sunrise"} it is " +
                             "${EventText.placeInSky(h.azimuthDeg, h.altitudeDeg)}."
                     }
                     val whenText = if (east) "evening" else "morning"
@@ -1177,6 +1229,9 @@ class SkyEventCalculator(private val cfg: EventConfig = EventConfig()) {
     }
 
     private companion object {
+        /** Worth a mention, but never ahead of something the user can go out and see. */
+        const val UNSEEN_ECLIPSE_PRIORITY = 20
+
         /**
          * Showers whose maximum is brief enough that a date-only table can miss it by a
          * night. These get hedged wording.

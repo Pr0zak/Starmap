@@ -534,6 +534,7 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
             is SearchTarget.CometT -> SettingsRepository.BoolSetting.Comets
             is SearchTarget.MessierT -> SettingsRepository.BoolSetting.Messier
             is SearchTarget.ConstellationT -> SettingsRepository.BoolSetting.Constellations
+            is SearchTarget.ShowerT -> SettingsRepository.BoolSetting.MeteorShowers
             is SearchTarget.SpecialT -> when {
                 target.label.contains("ISS", ignoreCase = true) -> SettingsRepository.BoolSetting.Iss
                 target.label.contains("STARLINK", ignoreCase = true) -> SettingsRepository.BoolSetting.Starlink

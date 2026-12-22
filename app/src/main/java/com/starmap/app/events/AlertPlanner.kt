@@ -32,8 +32,7 @@ object AlertPlanner {
             if (deliverAt > e.validUntilMillis) continue
 
             if (prefs.quietEnabled) {
-                val exempt = prefs.quietAllowEclipses &&
-                    (e.kind == SkyEventKind.LunarEclipse || e.kind == SkyEventKind.SolarEclipse)
+                val exempt = prefs.quietAllowEclipses && e.isVisibleEclipse
                 if (!exempt) {
                     deliverAt = QuietHours.clampBefore(
                         deliverAt, nowMillis, prefs.quietStartHour, prefs.quietEndHour, zone,

@@ -7,7 +7,6 @@ import androidx.work.WorkerParameters
 import com.starmap.app.events.Observer
 import com.starmap.app.events.QuietHours
 import com.starmap.app.events.SkyEventCalculator
-import com.starmap.app.events.SkyEventKind
 import com.starmap.app.settings.NotificationSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -59,6 +58,7 @@ class EventDeliverWorker(context: Context, params: WorkerParameters) : Coroutine
                 toMillis = now + 5 * 86_400_000L,
                 prefs = prefs,
                 issPasses = UpcomingIssPasses.load(app, prefs, observer, now),
+                nowMillis = now,
             ).firstOrNull { it.id == eventId }
         }.getOrElse {
             Log.e(TAG, "Could not rebuild event $eventId", it)
@@ -73,8 +73,7 @@ class EventDeliverWorker(context: Context, params: WorkerParameters) : Coroutine
             return@withContext Result.success()
         }
         if (prefs.quietEnabled) {
-            val exempt = prefs.quietAllowEclipses &&
-                (event.kind == SkyEventKind.LunarEclipse || event.kind == SkyEventKind.SolarEclipse)
+            val exempt = prefs.quietAllowEclipses && event.isVisibleEclipse
             if (!exempt && QuietHours.inQuietHours(now, prefs.quietStartHour, prefs.quietEndHour, zone)) {
                 Log.i(TAG, "Dropping $eventId: delayed into quiet hours")
                 return@withContext Result.success()

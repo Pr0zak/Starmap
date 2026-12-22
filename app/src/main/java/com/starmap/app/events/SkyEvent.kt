@@ -50,11 +50,17 @@ data class SkyEvent(
     val body: String,
     val confidence: Confidence,
     val requiresLocation: Boolean,
+    /** False when the event is known to be out of sight from here. Unknown counts as true. */
+    val visibleHere: Boolean = true,
     /** Set only in the in-app preview, to explain why something would not be sent. */
     val suppressedBy: String? = null,
     /** Numbers behind the copy, for the preview and for tests. */
     val detail: Map<String, Double> = emptyMap(),
-)
+) {
+    /** An eclipse the user can actually see: the one thing worth interrupting for. */
+    val isVisibleEclipse: Boolean
+        get() = visibleHere && (kind == SkyEventKind.LunarEclipse || kind == SkyEventKind.SolarEclipse)
+}
 
 /**
  * Stable event identity.

@@ -1,5 +1,7 @@
 package com.starmap.app.sky
 
+import com.starmap.app.astro.AstroMath
+import com.starmap.app.astro.MeteorShowers
 import java.text.Normalizer
 
 /** Something the user can search for and be guided to. */
@@ -12,11 +14,21 @@ sealed interface SearchTarget {
     data class CometT(override val label: String) : SearchTarget
     data class MessierT(override val label: String) : SearchTarget
     data class ConstellationT(override val label: String) : SearchTarget
+    data class ShowerT(override val label: String) : SearchTarget // a meteor shower's radiant
     data class SpecialT(override val label: String) : SearchTarget // Sun, Moon, ISS
 }
 
-/** An indexed, searchable entry (built once from the loaded catalogs). */
-class SearchEntry(val target: SearchTarget, val display: String, val kind: String, val key: String)
+/**
+ * An indexed, searchable entry (built once from the loaded catalogs). [demote] lowers its
+ * score, for names that would otherwise crowd out a better-known object.
+ */
+class SearchEntry(
+    val target: SearchTarget,
+    val display: String,
+    val kind: String,
+    val key: String,
+    val demote: Int = 0,
+)
 
 /** A ranked search hit shown in the UI. */
 data class SearchResult(val target: SearchTarget, val display: String, val kind: String)
@@ -77,7 +89,7 @@ object FuzzySearch {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
         return entries.asSequence()
-            .mapNotNull { e -> score(q, e.key).takeIf { it > 0 }?.let { it to e } }
+            .mapNotNull { e -> score(q, e.key).takeIf { it > 0 }?.let { (it - e.demote).coerceAtLeast(1) to e } }
             .sortedWith(compareByDescending<Pair<Int, SearchEntry>> { it.first }
                 .thenBy { it.second.display.length })
             .take(limit)
@@ -125,6 +137,17 @@ fun resolveTargetEnu(model: SkyModel, target: SearchTarget): FloatArray? = when 
     is SearchTarget.CometT -> model.comets.firstOrNull { it.name == target.label }?.enu
     is SearchTarget.MessierT -> model.messier.firstOrNull { it.name == target.label }?.enu
     is SearchTarget.ConstellationT -> model.constellations.firstOrNull { it.name == target.label }?.labelEnu
+    // Worked out here rather than read from the model, which only lists showers active today.
+    is SearchTarget.ShowerT -> MeteorShowers.all.firstOrNull { it.name == target.label }?.let { s ->
+        val lst = AstroMath.lstDegrees(AstroMath.julianDay(model.timeMillis), model.location.longitude)
+        val basis = AstroMath.enuBasis(lst, model.location.latitude)
+        val v = AstroMath.equatorialToVec(s.raDeg, s.decDeg)
+        floatArrayOf(
+            AstroMath.dot(v, basis.east).toFloat(),
+            AstroMath.dot(v, basis.north).toFloat(),
+            AstroMath.dot(v, basis.up).toFloat(),
+        )
+    }
     is SearchTarget.SpecialT -> when (target.label) {
         "Sun" -> model.sun?.enu
         "Moon" -> model.moon?.enu

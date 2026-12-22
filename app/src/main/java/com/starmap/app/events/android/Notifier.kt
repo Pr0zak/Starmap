@@ -29,7 +29,7 @@ class Notifier(private val context: Context) {
     fun post(event: SkyEvent) {
         if (!canPost()) return
         NotificationChannels.ensure(context)
-        val channel = NotificationChannels.channelFor(event.kind)
+        val channel = NotificationChannels.channelFor(event)
 
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_starmap)
