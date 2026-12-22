@@ -3,6 +3,11 @@ package com.starmap.app.sky
 import com.starmap.app.astro.AstroMath
 import com.starmap.app.astro.MeteorShowers
 import java.text.Normalizer
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.atan2
 
 /** Something the user can search for and be guided to. */
 sealed interface SearchTarget {
@@ -123,6 +128,46 @@ val constellationAliases: Map<String, String> = mapOf(
     "crv" to "the crow",
     "her" to "the keystone",
 )
+
+/**
+ * A search result as the object its card would show, placed where it is in [model]. The
+ * position is missing when its layer isn't in the model (comets switched off, say).
+ */
+fun identifiedFrom(r: SearchResult, model: SkyModel?): IdentifiedObject {
+    val target = r.target
+    val kind = when {
+        target !is SearchTarget.SpecialT -> r.kind
+        target.label == "Sun" -> "Star"
+        target.label == "Moon" -> "Moon"
+        else -> r.kind
+    }
+    val enu = model?.let { resolveTargetEnu(it, target) }
+    return IdentifiedObject(
+        name = r.display,
+        kind = kind,
+        detail = "",
+        target = target,
+        altDeg = enu?.let { Math.toDegrees(asin(it[2].coerceIn(-1f, 1f).toDouble())).toFloat() },
+        azDeg = enu?.let { ((Math.toDegrees(atan2(it[0].toDouble(), it[1].toDouble())) + 360.0) % 360.0).toFloat() },
+        mag = when (target) {
+            is SearchTarget.StarT -> model?.starMag?.getOrNull(target.index)
+            is SearchTarget.CometT -> model?.comets?.firstOrNull { it.name == target.label }?.magnitude
+            is SearchTarget.MessierT -> model?.messier?.firstOrNull { it.name == target.label }?.mag
+            else -> null
+        },
+        note = when {
+            kind == "Moon" -> model?.moonDetail?.substringBefore('\n')
+            target is SearchTarget.ShowerT -> MeteorShowers.all.firstOrNull { it.name == target.label }?.let(::showerNote)
+            else -> null
+        },
+    )
+}
+
+private fun showerNote(s: MeteorShowers.Shower): String {
+    fun day(mmdd: Int) = "${mmdd % 100} ${Month.of(mmdd / 100).getDisplayName(TextStyle.FULL, Locale.US)}"
+    return "the shower peaks around ${day(s.peak)} every year, with at most ${s.zhr} meteors an hour in ideal " +
+        "conditions. The position is the point its meteors seem to come from"
+}
 
 /** Resolves the current local ENU direction of a search target from the sky model. */
 fun resolveTargetEnu(model: SkyModel, target: SearchTarget): FloatArray? = when (target) {

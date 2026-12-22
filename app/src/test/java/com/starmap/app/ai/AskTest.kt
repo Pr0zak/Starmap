@@ -1,10 +1,14 @@
 package com.starmap.app.ai
 
+import com.starmap.app.ai.AskController.Setup
 import com.starmap.app.aircraft.AircraftManager
 import com.starmap.app.sky.AircraftRender
 import com.starmap.app.sky.IdentifiedObject
 import com.starmap.app.sky.RadarMath
+import com.starmap.app.sky.SearchResult
 import com.starmap.app.sky.SearchTarget
+import com.starmap.app.sky.identifiedFrom
+import com.starmap.app.sky.wikiQueryFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -27,8 +31,12 @@ class AskTest {
     ) : LocalModel {
         val prompts = ArrayList<String>()
         var statusError: Throwable? = null
+        var statusCalls = 0
         var downloadError: Throwable? = null
-        override suspend fun status() = statusError?.let { throw it } ?: state
+        override suspend fun status(): LocalModel.Status {
+            statusCalls++
+            return statusError?.let { throw it } ?: state
+        }
         override fun download() = flow {
             emit(LocalModel.Download(1, 2))
             downloadError?.let { throw it }
@@ -45,7 +53,7 @@ class AskTest {
     private fun subject(title: String = "Vega", background: suspend () -> String? = { null }) =
         AskSubject(title, "Star", listOf("Position: 40° above the horizon"), listOf("Why?"), background)
 
-    private fun ready(model: Fake) = AskController(model, scope, log = {}).also { it.checkSupport() }
+    private fun ready(model: Fake) = AskController(model, scope, log = {}).also { it.setEnabled(true); it.checkSupport() }
 
     private fun settled(c: AskController) = runBlocking {
         withTimeout(10_000) { c.session.first { it != null && it.turns.isNotEmpty() && !it.busy }!! }
@@ -63,6 +71,78 @@ class AskTest {
         broken.statusError = null
         c.checkSupport()
         assertTrue(c.supported.value)
+    }
+
+    @Test
+    fun switchedOffItNeverTouchesTheModelAndSwitchingOffClosesTheSheet() {
+        val model = Fake()
+        val c = AskController(model, scope, log = {})
+        c.checkSupport()
+        c.recheck()
+        c.prepare()
+        assertEquals(0, model.statusCalls)
+        assertFalse(c.supported.value)
+        // A check asked for before the setting was read happens once it is known to be on.
+        c.setEnabled(true)
+        assertTrue(c.supported.value)
+        assertEquals(Setup.Ready, c.setup.value)
+        c.open(subject())
+        settled(c)
+        c.setEnabled(false)
+        assertNull(c.session.value)
+        assertFalse(c.supported.value)
+        assertEquals(Setup.Unknown, c.setup.value)
+        c.open(subject())
+        assertNull(c.session.value)
+        c.setEnabled(true)
+        assertTrue(c.supported.value)
+    }
+
+    @Test
+    fun settingsShowWhatThePhoneSaysAndCanFetchTheModel() {
+        val model = Fake(LocalModel.Status.Unavailable)
+        val c = ready(model)
+        assertEquals(Setup.Unavailable, c.setup.value)
+        model.statusError = IllegalStateException("no service")
+        assertEquals(Setup.CheckFailed, ready(model).setup.value)
+        // A new phone finishes setting its AI up later.
+        model.statusError = null
+        model.state = LocalModel.Status.NeedsDownload
+        c.recheck()
+        assertEquals(Setup.NeedsDownload(), c.setup.value)
+        model.downloadError = LocalModelException("No space.")
+        c.prepare()
+        assertEquals(Setup.NeedsDownload("No space."), c.setup.value)
+        assertTrue(c.supported.value)
+        model.downloadError = null
+        c.prepare()
+        assertEquals(Setup.Ready, c.setup.value)
+        assertTrue(model.prompts.isEmpty())
+    }
+
+    @Test
+    fun searchResultsBecomeTheObjectTheyStandFor() {
+        fun of(target: SearchTarget, display: String, kind: String) = identifiedFrom(SearchResult(target, display, kind), null)
+        assertEquals("Star", of(SearchTarget.SpecialT("Sun"), "Sun", "Solar System").kind)
+        assertEquals("Moon", of(SearchTarget.SpecialT("Moon"), "Moon", "Solar System").kind)
+        assertEquals("Satellite", of(SearchTarget.SpecialT("ISS"), "ISS (Space Station)", "Satellite").kind)
+        val shower = of(SearchTarget.ShowerT("Perseids"), "Perseids", "Meteor shower")
+        assertTrue(shower.note!!, shower.note!!.contains(Regex("peaks around 1[23] August")))
+        val facts = AskPrompt.objectFacts(shower, null, "Tuesday", live = true, sunUp = false).joinToString("\n")
+        assertTrue(facts, facts.contains("doesn't know where it is right now"))
+        val asked = AskSubject("Perseids", "Meteor shower", emptyList(), emptyList(), inView = false)
+        val prompt = AskPrompt.build(asked, null, emptyList(), asked.firstQuestion)
+        assertTrue(prompt.endsWith("User: What is it?\nGuide:"))
+        assertFalse(prompt.contains("is looking at something"))
+    }
+
+    @Test
+    fun deepSkyObjectsAreLookedUpByNumber() {
+        fun query(name: String, kind: String) = wikiQueryFor(IdentifiedObject(name, kind, ""))
+        assertEquals("Messier 87", query("M87 · Virgo A", "Elliptical galaxy"))
+        assertEquals("Messier 13", query("M13", "Globular cluster"))
+        assertEquals("Perseids", query("Perseids", "Meteor shower"))
+        assertEquals("Virgo constellation", query("Virgo", "Constellation"))
     }
 
     @Test

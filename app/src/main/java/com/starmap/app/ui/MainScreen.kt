@@ -349,7 +349,7 @@ fun MainScreen(viewModel: SkyViewModel = viewModel()) {
         Screen.About -> AboutScreen(viewModel) { screen = aboutFrom }
         Screen.Search -> SearchScreen(viewModel) { screen = Screen.Sky }
     }
-    if (screen == Screen.Sky) AskSheet(viewModel.ask)
+    if (screen == Screen.Sky || screen == Screen.Search) AskSheet(viewModel.ask)
 }
 
 @Composable

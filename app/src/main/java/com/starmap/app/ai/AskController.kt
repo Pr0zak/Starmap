@@ -4,7 +4,9 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +41,24 @@ class AskController(
         val busy: Boolean get() = turns.lastOrNull()?.done == false
     }
 
+    /** What the phone's AI can do right now, for the settings page. */
+    sealed interface Setup {
+        /** Not asked yet, or switched off. */
+        data object Unknown : Setup
+        data object Checking : Setup
+        data object Unavailable : Setup
+        data object CheckFailed : Setup
+        data class NeedsDownload(val problem: String? = null) : Setup
+        data class Downloading(val progress: LocalModel.Download?) : Setup
+        data object Ready : Setup
+    }
+
+    private val _setup = MutableStateFlow<Setup>(Setup.Unknown)
+    val setup: StateFlow<Setup> = _setup.asStateFlow()
+
     private val _supported = MutableStateFlow(false)
 
-    /** Whether to offer the button at all. False until the phone has said yes. */
+    /** Whether to offer the button at all. False until the phone has said yes, and while switched off. */
     val supported: StateFlow<Boolean> = _supported.asStateFlow()
 
     private val _session = MutableStateFlow<Session?>(null)
@@ -50,16 +67,76 @@ class AskController(
     private var status: LocalModel.Status? = null
     private var checking: Job? = null
     private var work: Job? = null
+    private var preparing: Job? = null
+    private var enabled = false
+    private var checkWanted = false
+
+    /**
+     * Follows the user's switch. Off until told otherwise, so that Google's AI software is not
+     * touched before the saved choice is known. Switching off stops everything under way.
+     */
+    fun setEnabled(on: Boolean) {
+        if (on == enabled) return
+        enabled = on
+        if (on) {
+            if (checkWanted) checkSupport()
+        } else {
+            close()
+            checking?.cancel()
+            preparing?.cancel()
+            status = null
+            _supported.value = false
+            _setup.value = Setup.Unknown
+        }
+    }
 
     /** Cheap to call often: it asks the phone once, and again only if that failed. */
     fun checkSupport() {
-        if (status != null || checking?.isActive == true) return
+        checkWanted = true
+        if (enabled && status == null) check()
+    }
+
+    /** Asks the phone again. The answer changes when a new phone finishes setting its AI up. */
+    fun recheck() {
+        checkWanted = true
+        if (enabled && preparing?.isActive != true) check()
+    }
+
+    private fun check() {
+        if (checking?.isActive == true) return
+        if (!_supported.value) _setup.value = Setup.Checking
         checking = scope.launch { refreshStatus() }
+    }
+
+    /** Fetches the model from the settings page, with no question waiting for it. */
+    fun prepare() {
+        if (!enabled || preparing?.isActive == true) return
+        status = LocalModel.Status.Downloading
+        _setup.value = Setup.Downloading(null)
+        preparing = scope.launch {
+            try {
+                fetchModel { _setup.value = Setup.Downloading(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                status = LocalModel.Status.NeedsDownload
+                _setup.value = Setup.NeedsDownload(message(e))
+            }
+        }
+    }
+
+    private suspend fun fetchModel(onProgress: (LocalModel.Download) -> Unit) {
+        model.download().collect { onProgress(it) }
+        if (refreshStatus() != LocalModel.Status.Ready) {
+            throw LocalModelException("The AI model isn't ready yet. Try again in a few minutes.")
+        }
     }
 
     private suspend fun refreshStatus(): LocalModel.Status? {
         try {
-            status = model.status()
+            val now = model.status()
+            currentCoroutineContext().ensureActive() // it may have been switched off meanwhile
+            status = now
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -68,6 +145,13 @@ class AskController(
         }
         status?.let { log("On-device AI: $it") }
         _supported.value = status != null && status != LocalModel.Status.Unavailable
+        _setup.value = when (status) {
+            null -> Setup.CheckFailed
+            LocalModel.Status.Unavailable -> Setup.Unavailable
+            LocalModel.Status.NeedsDownload -> Setup.NeedsDownload()
+            LocalModel.Status.Downloading -> Setup.Downloading(null)
+            LocalModel.Status.Ready -> Setup.Ready
+        }
         return status
     }
 
@@ -78,7 +162,7 @@ class AskController(
             LocalModel.Status.Unavailable -> return
             LocalModel.Status.Ready -> {
                 _session.value = Session(subject, Phase.Ready)
-                ask(AskPrompt.FIRST_QUESTION)
+                ask(subject.firstQuestion)
             }
             LocalModel.Status.NeedsDownload -> _session.value = Session(subject, Phase.NeedsDownload)
             LocalModel.Status.Downloading -> {
@@ -99,12 +183,9 @@ class AskController(
         _session.value = s.copy(phase = Phase.Downloading(null))
         work = scope.launch {
             try {
-                model.download().collect { p -> edit { it.copy(phase = Phase.Downloading(p)) } }
-                if (refreshStatus() != LocalModel.Status.Ready) {
-                    throw LocalModelException("The AI model isn't ready yet. Try again in a few minutes.")
-                }
+                fetchModel { p -> edit { it.copy(phase = Phase.Downloading(p)) } }
                 edit { it.copy(phase = Phase.Ready) }
-                answer(AskPrompt.FIRST_QUESTION)
+                answer(s.subject.firstQuestion)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -163,6 +244,7 @@ class AskController(
 
     fun dispose() {
         work?.cancel()
+        preparing?.cancel()
         model.close()
     }
 

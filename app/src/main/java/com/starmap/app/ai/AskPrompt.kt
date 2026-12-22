@@ -27,10 +27,16 @@ class AskSubject(
     val suggestions: List<String>,
     /** Loads a short encyclopedia text, or null when there is none. */
     val background: suspend () -> String? = { null },
-)
+    /** False when it was looked up in search, so it may be nowhere near the view. */
+    val inView: Boolean = true,
+) {
+    val firstQuestion: String
+        get() = if (inView) AskPrompt.FIRST_QUESTION else AskPrompt.FIRST_QUESTION_FROM_SEARCH
+}
 
 object AskPrompt {
     const val FIRST_QUESTION = "What am I looking at?"
+    const val FIRST_QUESTION_FROM_SEARCH = "What is it?"
 
     // The model's window is about 4,000 tokens, or 3,000 words, shared with the answer.
     private const val MAX_BACKGROUND = 2_000
@@ -39,7 +45,8 @@ object AskPrompt {
     private const val MAX_OLD_TURNS = 3
 
     fun build(subject: AskSubject, background: String?, earlier: List<AskTurn>, question: String): String = buildString {
-        appendLine("You are the guide in Starmap, a star map and aircraft radar app. The user is looking at something in the sky.")
+        appendLine("You are the guide in Starmap, a star map and aircraft radar app. " +
+            if (subject.inView) "The user is looking at something in the sky." else "The user looked something up in the star map.")
         appendLine("Rules:")
         appendLine("- Answer in 2 to 4 short sentences of plain English. No lists, headings or markdown.")
         appendLine("- The facts below are correct. Never contradict them, and never make up other numbers.")
@@ -108,6 +115,7 @@ object AskPrompt {
                 else "Position: ${-alt.roundToInt()}° below the horizon, so it can't be seen at this time",
             )
         }
+        if (alt == null || az == null) add("Position: Starmap doesn't know where it is right now")
         whenLine?.let { add("Today: $it") }
         val mag = obj.mag
         if (mag != null && obj.kind in listOf("Star", "Planet", "Comet", "Asteroid") && obj.name != "Sun") {
@@ -158,6 +166,7 @@ object AskPrompt {
         kind == "Planet" -> listOf("What is it like there?", "Can I see it without a telescope?")
         kind == "Constellation" -> listOf("What's the story behind it?", "How do I find it?")
         kind == "Star" -> listOf("What makes it special?", "How does it compare to the Sun?")
+        kind == "Meteor shower" -> listOf("What causes it?", "How do I watch it?")
         kind == "Satellite" -> listOf("What is it for?", "Why can I see it?")
         kind == "Aircraft" || kind == "Helicopter" -> listOf("Where is it going?", "What kind of aircraft is it?")
         else -> listOf("Why is it interesting?", "Can I see it without a telescope?")

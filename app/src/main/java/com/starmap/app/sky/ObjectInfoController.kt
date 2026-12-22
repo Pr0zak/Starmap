@@ -82,23 +82,23 @@ class ObjectInfoController(
             _sync.value = OfflineSync.Done(cached)
         }
     }
+}
 
-    private fun wikiQueryFor(obj: IdentifiedObject): String {
-        val n = obj.name
-        return when (obj.kind) {
-            "Planet" -> "$n planet"
-            "Asteroid" -> "$n asteroid"
-            "Comet" -> "$n comet"
-            "Moon" -> "Moon"
-            "Star" -> if (n == "Sun") "Sun" else "$n star"
-            "Constellation" -> "$n constellation"
-            "Satellite" ->
-                if (n.contains("ISS", ignoreCase = true)) "International Space Station" else "$n satellite"
-            else -> when { // Messier / deep-sky: prefer the common name, else "Messier NN"
-                n.contains(" · ") -> n.substringAfter(" · ")
-                Regex("^M\\d+$").matches(n.trim()) -> "Messier ${n.trim().drop(1)}"
-                else -> n
-            }
-        }
+/** What to search Wikipedia for, to land on the article about [obj]. */
+internal fun wikiQueryFor(obj: IdentifiedObject): String {
+    val n = obj.name
+    return when (obj.kind) {
+        "Planet" -> "$n planet"
+        "Asteroid" -> "$n asteroid"
+        "Comet" -> "$n comet"
+        "Moon" -> "Moon"
+        "Star" -> if (n == "Sun") "Sun" else "$n star"
+        "Constellation" -> "$n constellation"
+        "Satellite" ->
+            if (n.contains("ISS", ignoreCase = true)) "International Space Station" else "$n satellite"
+        // By number, not nickname: "Virgo A" finds the star sign instead of the galaxy.
+        else -> MESSIER.find(n)?.let { "Messier ${it.groupValues[1]}" } ?: n
     }
 }
+
+private val MESSIER = Regex("^M(\\d+)(?= · |$)")

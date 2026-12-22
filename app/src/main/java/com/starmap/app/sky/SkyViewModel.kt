@@ -165,9 +165,15 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
     val offlineBytes: State<Long> get() = objectInfoController.bytes
 
     /** "Ask about this", answered by the phone's own AI where it has one. */
-    val ask = AskController(GeminiNano(), viewModelScope)
+    val ask = AskController(GeminiNano(), viewModelScope).also { ask ->
+        // Read from the saved settings, not [settings], which starts out with the defaults.
+        viewModelScope.launch { settingsRepo.settings.collect { ask.setEnabled(it.askAi) } }
+    }
 
-    fun askAbout(obj: IdentifiedObject) {
+    /** Asks about a search result, which may be below the horizon or on a hidden layer. */
+    fun askAbout(result: SearchResult) = askAbout(identifiedFrom(result, _model.value), inView = false)
+
+    fun askAbout(obj: IdentifiedObject, inView: Boolean = true) {
         val m = _model.value
         val time = currentSkyTimeMillis()
         val whenLine = m?.let { RiseSet.forObject(obj, it) }?.let { RiseSet.describe(it) }
@@ -184,6 +190,7 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
                 suggestions = AskPrompt.suggestions(obj.kind, obj.name),
                 // Landmarks have no target, and a search for "Cell Tower" explains nothing.
                 background = { if (obj.target != null) objectInfoController.summaryFor(obj) else null },
+                inView = inView,
             ),
         )
     }

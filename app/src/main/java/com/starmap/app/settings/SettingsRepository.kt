@@ -87,6 +87,8 @@ data class Settings(
     val fovCirclesMode: Int = 0,
     val useExtendedCatalog: Boolean = true,
     val autoCheckUpdates: Boolean = true,
+    /** Offer "Ask about this" where the phone has its own AI. */
+    val askAi: Boolean = true,
     val manualLocation: Boolean = false,
     val manualLat: Double = 0.0,
     val manualLon: Double = 0.0,
@@ -160,6 +162,7 @@ class SettingsRepository(private val context: Context) {
         val fovCirclesMode = intPreferencesKey("fov_circles_mode")
         val useExtendedCatalog = booleanPreferencesKey("use_extended_catalog")
         val autoCheckUpdates = booleanPreferencesKey("auto_check_updates")
+        val askAi = booleanPreferencesKey("ask_ai")
         val manualLocation = booleanPreferencesKey("manual_location")
         val manualLat = doublePreferencesKey("manual_lat")
         val manualLon = doublePreferencesKey("manual_lon")
@@ -228,6 +231,7 @@ class SettingsRepository(private val context: Context) {
             fovCirclesMode = p[Keys.fovCirclesMode] ?: 0,
             useExtendedCatalog = p[Keys.useExtendedCatalog] ?: true,
             autoCheckUpdates = p[Keys.autoCheckUpdates] ?: true,
+            askAi = p[Keys.askAi] ?: true,
             manualLocation = p[Keys.manualLocation] ?: false,
             manualLat = p[Keys.manualLat] ?: 0.0,
             manualLon = p[Keys.manualLon] ?: 0.0,
@@ -326,5 +330,6 @@ class SettingsRepository(private val context: Context) {
         NightMode(Keys.nightMode),
         ExtendedCatalog(Keys.useExtendedCatalog),
         AutoCheckUpdates(Keys.autoCheckUpdates),
+        AskAi(Keys.askAi),
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +53,7 @@ import com.starmap.app.settings.Settings
 import com.starmap.app.settings.SettingsRepository.BoolSetting
 import com.starmap.app.settings.SettingsRepository.FloatSetting
 import com.starmap.app.sky.OfflineSync
+import com.starmap.app.ai.AskController.Setup
 import com.starmap.app.sky.SkyViewModel
 import com.starmap.app.update.UpdateChecker
 import kotlin.math.roundToInt
@@ -94,6 +96,10 @@ enum class SettingsPage(
     Display(
         "Display", Icons.Filled.DisplaySettings, Color(0xFFCE93D8),
         listOf("Night mode (red)", "Centre identify", "Screen orientation", "AR camera dimming"),
+    ),
+    Ask(
+        "Ask about this", Icons.Filled.AutoAwesome, Color(0xFFFFD54F),
+        listOf("Phone AI", "Gemini Nano", "AI model download"),
     ),
     Alerts(
         "Sky alerts", Icons.Filled.NotificationsActive, Color(0xFF7FE3A0),
@@ -138,6 +144,8 @@ fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     // The Offline data summary reads the cache size, which is only measured on request.
     LaunchedEffect(Unit) { viewModel.refreshOfflineSize() }
+    LaunchedEffect(settings.askAi) { viewModel.ask.checkSupport() }
+    val askSetup by viewModel.ask.setup.collectAsState()
     fun open(p: SettingsPage) = when (p) {
         SettingsPage.Alerts -> onOpenAlerts()
         SettingsPage.About -> onOpenAbout()
@@ -193,7 +201,7 @@ fun SettingsScreen(
                     if (p == SettingsPage.Location) continue
                     SettingsCategoryRow(
                         p.icon, p.accent, p.title,
-                        summary = pageSummary(p, viewModel, settings, alertPrefs.enabled, AlertType.entries.count { alertPrefs[it] }),
+                        summary = if (p == SettingsPage.Ask) askSummary(settings.askAi, askSetup) else pageSummary(p, viewModel, settings, alertPrefs.enabled, AlertType.entries.count { alertPrefs[it] }),
                         badge = if (p == SettingsPage.About && update is UpdateChecker.Result.Available) {
                             "v" + (update as UpdateChecker.Result.Available).release.versionName
                         } else {
@@ -223,7 +231,7 @@ private fun pageSummary(
     fun on(vararg pairs: Pair<Boolean, String>) = pairs.filter { it.first }.map { it.second }
     val sat = vm.satelliteManager
     return when (p) {
-        SettingsPage.Location -> ""
+        SettingsPage.Location, SettingsPage.Ask -> "" // built where their state is watched
         SettingsPage.SkyObjects -> {
             val bodies = on(s.showPlanets to "planets", s.showMoon to "Moon", s.showSun to "Sun",
                 s.showMessier to "deep sky", s.showComets to "comets", s.showAsteroids to "asteroids")
@@ -266,6 +274,7 @@ private fun SettingsPageContent(page: SettingsPage, viewModel: SkyViewModel, set
         SettingsPage.Traffic -> TrafficPage(viewModel, settings)
         SettingsPage.Landmarks -> LandmarksPage(viewModel, settings)
         SettingsPage.Display -> DisplayPage(viewModel, settings)
+        SettingsPage.Ask -> AskPage(viewModel, settings)
         SettingsPage.Offline -> {
             OfflineDataSection(viewModel)
             SatelliteDownloadRows(viewModel, settings)
@@ -519,6 +528,85 @@ private fun DisplayPage(viewModel: SkyViewModel, settings: Settings) {
         range = 0f..1f,
         description = "Darken the camera in AR so the overlay stands out",
         onChange = { viewModel.setFloat(FloatSetting.ArDim, it) },
+    )
+}
+
+private fun askSummary(on: Boolean, setup: Setup): String = if (!on) "Off" else when (setup) {
+    Setup.Unknown, Setup.Checking -> "Checking your phone…"
+    Setup.Ready -> "On · ready"
+    is Setup.NeedsDownload -> "On · needs a download"
+    is Setup.Downloading -> "On · downloading"
+    Setup.Unavailable -> "Not available on this phone"
+    Setup.CheckFailed -> "Couldn't check this phone"
+}
+
+@Composable
+private fun AskPage(viewModel: SkyViewModel, settings: Settings) {
+    val ask = viewModel.ask
+    val setup by ask.setup.collectAsState()
+    LaunchedEffect(settings.askAi) { ask.recheck() }
+    // The phone may already be fetching the model for itself: follow that to its end.
+    LaunchedEffect(setup is Setup.Downloading) { if (setup is Setup.Downloading) ask.prepare() }
+    SettingSwitch(
+        "Ask about this", "Ask the phone's own AI about stars, planets and aircraft",
+        checked = settings.askAi,
+    ) { viewModel.setBool(BoolSetting.AskAi, it) }
+    if (settings.askAi) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            val now = setup
+            val (label, color) = when (now) {
+                Setup.Unknown, Setup.Checking -> "Checking" to Hud.TextDim
+                Setup.Ready -> "Ready" to Color(0xFF7FE3A0)
+                is Setup.NeedsDownload -> "Needs download" to Color(0xFFFFC061)
+                is Setup.Downloading -> "Downloading" to Color(0xFFFFC061)
+                Setup.Unavailable -> "Not available" to Hud.TextDim
+                Setup.CheckFailed -> "Check failed" to Color(0xFFFFC061)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("AI on this phone", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                StatusPill(label, color)
+            }
+            val progress = (now as? Setup.Downloading)?.progress?.takeIf { it.totalBytes > 0 }
+            Text(
+                when (now) {
+                    Setup.Unknown, Setup.Checking -> "Asking the phone…"
+                    Setup.Ready -> "Tap something in the sky, or the sparkle beside a search result, to ask about it."
+                    is Setup.NeedsDownload ->
+                        now.problem ?: "The AI model has to be downloaded first. It can be large, so Wi-Fi is best."
+                    is Setup.Downloading ->
+                        if (progress == null) "Downloading the AI model…"
+                        else "${progress.doneBytes / 1_000_000} of ${progress.totalBytes / 1_000_000} MB"
+                    Setup.Unavailable ->
+                        "This phone doesn't offer Gemini Nano to apps, so the button stays hidden. " +
+                            "A new phone can take a few hours to set it up."
+                    Setup.CheckFailed -> "The phone's AI service didn't answer."
+                },
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            when (now) {
+                is Setup.Downloading ->
+                    if (progress == null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { (progress.doneBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                    }
+                is Setup.NeedsDownload -> Button(onClick = ask::prepare, modifier = Modifier.padding(top = 6.dp)) {
+                    Text(if (now.problem == null) "Download" else "Try again")
+                }
+                Setup.Unavailable, Setup.CheckFailed ->
+                    OutlinedButton(onClick = ask::recheck, modifier = Modifier.padding(top = 6.dp)) { Text("Check again") }
+                else -> Unit
+            }
+        }
+    }
+    Text(
+        ASK_NOTICE,
+        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

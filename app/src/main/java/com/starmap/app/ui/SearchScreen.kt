@@ -19,12 +19,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,17 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.starmap.app.sky.IdentifiedObject
 import com.starmap.app.sky.RiseSet
 import com.starmap.app.sky.SearchResult
 import com.starmap.app.sky.SkyModel
 import com.starmap.app.sky.SkyViewModel
-import com.starmap.app.sky.resolveTargetEnu
-import kotlin.math.asin
-import kotlin.math.atan2
+import com.starmap.app.sky.identifiedFrom
 import kotlin.math.roundToInt
 
 private val UpGreen = Color(0xFF7FE3A0)
@@ -59,6 +60,9 @@ fun SearchScreen(viewModel: SkyViewModel, onDone: () -> Unit) {
     val upNow = remember(model?.timeMillis?.div(60_000)) { viewModel.upNow() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    val canAsk by viewModel.ask.supported.collectAsState()
+    LaunchedEffect(Unit) { viewModel.ask.checkSupport() }
 
     fun pick(r: SearchResult) {
         viewModel.rememberSearch(r.display)
@@ -113,7 +117,17 @@ fun SearchScreen(viewModel: SkyViewModel, onDone: () -> Unit) {
                 results.isEmpty() -> Hint("No matches for “$query”")
                 else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(top = 6.dp)) {
                     items(results) { r ->
-                        ResultRow(r, model) { pick(r) }
+                        ResultRow(
+                            r, model,
+                            onAsk = if (canAsk) {
+                                {
+                                    focusManager.clearFocus() // put the keyboard away: the answer needs the room
+                                    viewModel.askAbout(r)
+                                }
+                            } else {
+                                null
+                            },
+                        ) { pick(r) }
                         HorizontalDivider(color = Hud.Hairline.copy(alpha = 0.12f), modifier = Modifier.padding(start = 72.dp))
                     }
                 }
@@ -123,8 +137,8 @@ fun SearchScreen(viewModel: SkyViewModel, onDone: () -> Unit) {
 }
 
 @Composable
-private fun ResultRow(r: SearchResult, model: SkyModel?, onClick: () -> Unit) {
-    val obj = remember(r) { asIdentified(r) }
+private fun ResultRow(r: SearchResult, model: SkyModel?, onAsk: (() -> Unit)?, onClick: () -> Unit) {
+    val obj = remember(r) { identifiedFrom(r, null) }
     val (icon, accent) = objectVisual(obj)
     val status = remember(r, model?.timeMillis?.div(60_000)) { model?.let { visibility(it, r) } }
     Row(
@@ -142,12 +156,17 @@ private fun ResultRow(r: SearchResult, model: SkyModel?, onClick: () -> Unit) {
                 )
             }
         }
+        if (onAsk != null) {
+            IconButton(onClick = onAsk) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = "Ask about ${r.display}", tint = Hud.Gold, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
 @Composable
 private fun UpNowChip(r: SearchResult, onClick: () -> Unit) {
-    val (icon, accent) = objectVisual(asIdentified(r))
+    val (icon, accent) = objectVisual(identifiedFrom(r, null))
     Row(
         modifier = Modifier
             .glass(RoundedCornerShape(50))
@@ -169,13 +188,6 @@ private fun SectionLabel(text: String) {
     )
 }
 
-/** Search results only know their kind; map that onto the card's icon/colour scheme. */
-private fun asIdentified(r: SearchResult): IdentifiedObject = when (r.display) {
-    "Moon" -> IdentifiedObject("Moon", "Moon", "", r.target)
-    "Sun" -> IdentifiedObject("Sun", "Star", "", r.target)
-    else -> IdentifiedObject(r.display, r.kind, "", r.target)
-}
-
 private class Visibility(val up: Boolean, val text: String)
 
 /**
@@ -183,11 +195,11 @@ private class Visibility(val up: Boolean, val text: String)
  * Null when its layer isn't in the current sky model (e.g. comets switched off).
  */
 private fun visibility(model: SkyModel, r: SearchResult): Visibility? {
-    val enu = resolveTargetEnu(model, r.target) ?: return null
-    val alt = Math.toDegrees(asin(enu[2].coerceIn(-1f, 1f).toDouble())).toFloat()
-    val az = ((Math.toDegrees(atan2(enu[0].toDouble(), enu[1].toDouble())) + 360.0) % 360.0).toFloat()
+    val obj = identifiedFrom(r, model)
+    val alt = obj.altDeg ?: return null
+    val az = obj.azDeg ?: return null
     if (alt > 0f) return Visibility(true, "${alt.roundToInt()}° ${compassLabel(az)}")
-    val times = RiseSet.forObject(asIdentified(r).copy(altDeg = alt, azDeg = az), model)
+    val times = RiseSet.forObject(obj, model)
     val rises = times?.riseMillis?.let {
         "rises " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(it))
     }
