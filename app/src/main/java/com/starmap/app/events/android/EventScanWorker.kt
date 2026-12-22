@@ -5,12 +5,8 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.starmap.app.events.AlertPlanner
-import com.starmap.app.events.AlertPrefs
-import com.starmap.app.events.AlertType
-import com.starmap.app.events.IssPasses
 import com.starmap.app.events.Observer
 import com.starmap.app.events.SkyEventCalculator
-import com.starmap.app.satellite.SatelliteManager
 import com.starmap.app.settings.NotificationSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +52,7 @@ class EventScanWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 fromMillis = now,
                 toMillis = horizon,
                 prefs = prefs,
-                issPasses = issPasses(app, prefs, observer, now),
+                issPasses = UpcomingIssPasses.load(app, prefs, observer, now),
             )
         } catch (t: Throwable) {
             Log.e(TAG, "Sky event scan failed", t)
@@ -87,37 +83,6 @@ class EventScanWorker(context: Context, params: WorkerParameters) : CoroutineWor
         repo.recordRun(fired, now)
         Log.i(TAG, "Sky event scan: ${events.size} events, ${planned.size} planned, ${fired.size} sent")
         Result.success()
-    }
-
-    /**
-     * ISS passes, but only when the orbital elements are actually there and fresh.
-     * [IssPasses] returns nothing rather than something wrong when they are stale.
-     */
-    private suspend fun issPasses(
-        context: Context,
-        prefs: AlertPrefs,
-        observer: Observer?,
-        now: Long,
-    ): List<com.starmap.app.events.IssPass> {
-        if (observer == null || !prefs[AlertType.IssPass]) return emptyList()
-        val manager = SatelliteManager(context)
-        if (!manager.isIssDownloaded) return emptyList()
-        val sat = manager.loadIss().firstOrNull() ?: return emptyList()
-        return runCatching {
-            IssPasses.find(
-                sgp4 = sat.sgp4,
-                tleAgeMillis = manager.issAgeMillis,
-                observer = observer,
-                fromMillis = now,
-                // Elements drift, so there is no point predicting further than a couple
-                // of nights out; the next scan will extend it.
-                toMillis = now + 2 * 86_400_000L,
-                minPeakAltitudeDeg = prefs.issMinPeakAltDeg.toDouble(),
-            )
-        }.getOrElse {
-            Log.w(TAG, "ISS pass prediction failed", it)
-            emptyList()
-        }
     }
 
     private companion object {

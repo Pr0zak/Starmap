@@ -67,6 +67,28 @@ object SkyRender {
     }
 
     /**
+     * Outline of the Moon's dark part on a unit disc, as x,y pairs, with +x pointing away
+     * from the Sun. The outer edge is the limb and the inner edge is the terminator, a
+     * half ellipse that crosses the disc from a new Moon ([illuminated] 0, all dark) to a
+     * full one (1, nothing dark).
+     */
+    fun moonShadowOutline(illuminated: Float, steps: Int = 24): FloatArray {
+        val terminator = 2f * illuminated.coerceIn(0f, 1f) - 1f
+        val out = FloatArray((steps + 1) * 4)
+        for (i in 0..steps) {
+            val a = Math.PI * i / steps - Math.PI / 2
+            val x = cos(a).toFloat()
+            val y = sin(a).toFloat()
+            out[i * 2] = x
+            out[i * 2 + 1] = y
+            val back = out.size - 2 - i * 2
+            out[back] = terminator * x
+            out[back + 1] = y
+        }
+        return out
+    }
+
+    /**
      * Rotate a magnetic-frame ENU vector about the Up(Z) axis by [declinationDeg]
      * so its azimuth becomes true-north referenced. Returns a new array.
      */

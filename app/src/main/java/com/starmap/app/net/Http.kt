@@ -34,6 +34,23 @@ object Http {
             }
         }
 
+    /** GETs the response body as bytes, or null on any non-2xx / failure. */
+    suspend fun getBytes(url: String, timeoutMs: Int = 12_000): ByteArray? =
+        withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = open(url, null, timeoutMs)
+                if (conn.responseCode !in 200..299) return@withContext null
+                conn.inputStream.use { it.readBytes() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     /** GETs and parses a JSON object, or null on failure / malformed body. */
     suspend fun getJson(url: String, accept: String? = "application/json", timeoutMs: Int = 12_000): JSONObject? =
         getText(url, accept, timeoutMs)?.let { runCatching { JSONObject(it) }.getOrNull() }

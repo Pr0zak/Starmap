@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -715,7 +714,13 @@ fun SkyCanvas(viewModel: SkyViewModel, settings: Settings, modifier: Modifier = 
         if (settings.showMoon) m.moon?.let { moon ->
             if (!(!settings.showBelowHorizon && moon.enu[2] < 0f) && project(moon.enu, p)) {
                 val r = 8f * density
-                drawMoon(p[0], p[1], r, moon, sunScreen = m.sun?.let { if (project(it.enu, q)) q else null }, night)
+                // Step a little from the Moon toward the Sun: that point is always in front
+                // of the view, whereas the Sun itself is often behind it.
+                val sunward = m.sun?.let { sun ->
+                    val step = FloatArray(3) { moon.enu[it] + 0.02f * (sun.enu[it] - moon.enu[it]) }
+                    if (project(step, q)) q else null
+                }
+                drawMoon(p[0], p[1], r, moon, sunward, night)
                 bodyPaint.textSize = 14f * density
                 bodyPaint.color = (if (night) Color(0xFFAA4444) else Color(0xFFE8E8F0)).toArgb()
                 if (!(target is SearchTarget.SpecialT && target.label == "Moon")) {
@@ -1045,7 +1050,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMoon(
     y: Float,
     r: Float,
     moon: MoonEnu,
-    sunScreen: FloatArray?,
+    /** A screen point just sunward of the Moon, which gives the lit side's direction. */
+    sunward: FloatArray?,
     night: Boolean,
 ) {
     val lit = if (night) Color(0xFF884444) else Color(0xFFEAEAF2)
@@ -1056,20 +1062,25 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMoon(
     val k = moon.illuminatedFraction.coerceIn(0f, 1f)
     if (k >= 0.99f) return
 
-    // Direction from the Moon away from the Sun (where the shadow sits).
+    // Screen direction from the Moon away from the Sun, where the dark side sits.
     var dx = 0f; var dy = 1f
-    if (sunScreen != null) {
-        val ux = x - sunScreen[0]
-        val uy = y - sunScreen[1]
+    if (sunward != null) {
+        val ux = x - sunward[0]
+        val uy = y - sunward[1]
         val len = hypot(ux, uy)
         if (len > 1e-3f) { dx = ux / len; dy = uy / len }
     }
-    val offset = 2f * r * (1f - k)
-    val shadowCenter = androidx.compose.ui.geometry.Offset(x + dx * offset, y + dy * offset)
-    val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
-    clipPath(clip) {
-        drawCircle(shadow, r, shadowCenter)
+    val pts = SkyRender.moonShadowOutline(k)
+    val dark = Path()
+    var i = 0
+    while (i < pts.size) {
+        val px = x + (pts[i] * dx - pts[i + 1] * dy) * r
+        val py = y + (pts[i] * dy + pts[i + 1] * dx) * r
+        if (i == 0) dark.moveTo(px, py) else dark.lineTo(px, py)
+        i += 2
     }
+    dark.close()
+    drawPath(dark, shadow)
 }
 
 // --- Small composable helpers kept out of the main body for readability ---

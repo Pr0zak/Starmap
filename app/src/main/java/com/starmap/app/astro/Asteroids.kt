@@ -101,7 +101,7 @@ object Asteroids {
         val v = atan2(yv, xv) * RAD2DEG
         val r = hypot(xv, yv)
 
-        val nr = el.om * DEG2RAD
+        val nr = (el.om + AstroMath.eclipticPrecessionDeg(jd)) * DEG2RAD // J2000 elements -> of date
         val vwr = (v + el.w) * DEG2RAD
         val ir = el.i * DEG2RAD
         val xh = r * (cos(nr) * cos(vwr) - sin(nr) * sin(vwr) * cos(ir))

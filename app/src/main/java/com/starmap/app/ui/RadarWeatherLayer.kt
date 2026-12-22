@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -80,14 +81,21 @@ internal fun RadarWeatherLayer(
         onBuffered(0, frames.size)
         if (w <= 0f || h <= 0f || host == null || frames.isEmpty()) return@LaunchedEffect
 
+        // Wait for a pinch to settle, so it doesn't start a download at every step.
+        delay(400)
+
         val g = radarGeometry(w, h, insets)
         val metersPerPixel = maxRangeKm * 1000.0 / g.r
         val desiredZoom = (ln(156543.03392 * cos(Math.toRadians(latitude)) / metersPerPixel) / ln(2.0))
             .coerceIn(2.0, 12.0)
-        // RainViewer only has data to ~z7. Pick a tile zoom that keeps the grid small
-        // and within range (instead of always z7, which blew up the grid — and went
-        // blank — at large ranges), then scale to the exact scope zoom.
-        val tileZoom = floor(desiredZoom).toInt().coerceIn(2, if (mode == 2) CloudTiles.MAX_ZOOM else 7)
+        // Pick a tile zoom that keeps the grid small and within the data's range, then
+        // scale to the exact scope zoom. Rain tiles are double size, so they can come from
+        // one zoom further out.
+        val tileZoom = if (mode == 2) {
+            floor(desiredZoom).toInt().coerceIn(2, CloudTiles.MAX_ZOOM)
+        } else {
+            (floor(desiredZoom).toInt() - 1).coerceIn(1, WeatherTiles.MAX_ZOOM)
+        }
         val nativeScale = Math.pow(2.0, desiredZoom - tileZoom).toFloat()
 
         val n = 1 shl tileZoom
@@ -100,10 +108,14 @@ internal fun RadarWeatherLayer(
         val txMax = floor((ogx + halfX) / 256.0).toInt()
         val tyMin = floor((ogy - halfY) / 256.0).toInt()
         val tyMax = floor((ogy + halfY) / 256.0).toInt()
-        // Composite at full 256 px for the common (small-grid) case so it's sharp; only
-        // downsample to 128 px when the grid is large, to bound memory across 13 frames.
+        // Composite at full tile size for the common (small-grid) case so it's sharp; only
+        // halve it when the grid is large, to bound memory across 13 frames.
         val tileCount = (txMax - txMin + 1) * (tyMax - tyMin + 1)
-        val outPx = if (tileCount <= 24) 256 else WeatherTiles.TILE_OUT_PX
+        val outPx = if (mode == 2) {
+            if (tileCount <= 24) 256 else 128
+        } else {
+            if (tileCount <= 6) WeatherTiles.TILE_PX else WeatherTiles.TILE_PX / 2
+        }
         val ratio = outPx / 256.0
         val grid = WeatherTiles.Grid(tileZoom, txMin, txMax, tyMin, tyMax)
         wg = WeatherGrid(
@@ -114,7 +126,8 @@ internal fun RadarWeatherLayer(
         )
 
         var done = 0
-        for (f in frames) {
+        // Newest first: that's the frame on screen while the rest load.
+        for (f in frames.asReversed()) {
             val bmp = if (mode == 2) {
                 CloudTiles.loadBitmap(grid, outPx, longitude)
             } else {

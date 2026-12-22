@@ -127,7 +127,8 @@ internal fun RadarBasemap(
         while (true) {
             val b = bearing()
             if (last.isNaN() || kotlin.math.abs(b - last) > 0.5f) {
-                mapView.mapOrientation = b
+                // osmdroid turns the map clockwise; heading-up needs it turned back by the heading.
+                mapView.mapOrientation = -b
                 last = b
             }
             withFrameNanos { }

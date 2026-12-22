@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -95,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.starmap.app.astro.AstroMath
 import com.starmap.app.settings.Settings
 import com.starmap.app.settings.SettingsRepository.BoolSetting
 import com.starmap.app.settings.SettingsRepository.FloatSetting
@@ -197,7 +199,9 @@ fun RadarView(
     val frameClock = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            azState.floatValue = viewModel.orientation.basis.azimuthDeg
+            // The sensor heading is magnetic; everything on the scope is plotted from true north.
+            val declination = viewModel.model.value?.declinationDeg ?: 0f
+            azState.floatValue = AstroMath.norm360f(viewModel.orientation.basis.azimuthDeg + declination)
             frameClock.longValue++
             awaitFrame()
         }
@@ -328,12 +332,20 @@ fun RadarView(
         msgs.firstOrNull()?.let { (_, text) ->
             headsUp = if (msgs.size > 1) "$text (+${msgs.size - 1} more)" else text
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    // Timed separately: the effect above restarts on every sky rebuild (once a second),
+    // which would cancel the countdown and leave the banner up for good.
+    LaunchedEffect(headsUp) {
+        if (headsUp != null) {
             delay(6_000)
             headsUp = null
         }
     }
 
     val hits = remember { mutableListOf<Pair<Offset, AircraftRender>>() }
+    // The gesture handler below is set up once, so it reads the list through this.
+    val currentAircraft by rememberUpdatedState(sortedAircraft)
     fun nearestTo(p: Offset): AircraftRender? {
         var best: AircraftRender? = null
         var bestD = 34f * density
@@ -430,7 +442,7 @@ fun RadarView(
                         onTap = { viewModel.selectAircraft(nearestTo(it)); detailsHidden = false },
                         // Zoom so the nearest ten aircraft fill the scope.
                         onDoubleTap = {
-                            val far = sortedAircraft.take(10).maxOfOrNull { it.rangeKm }
+                            val far = currentAircraft.take(10).maxOfOrNull { it.rangeKm }
                             if (far != null) {
                                 val need = far * 0.539957 * 1.15
                                 rangeNm = (NICE_RANGES_NM.firstOrNull { it >= need } ?: 150f)

@@ -1,5 +1,7 @@
 package com.starmap.app.astro
 
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -271,32 +273,84 @@ class Sgp4(val tle: Tle) {
     }
 }
 
-/** A parsed NORAD two-line element set. */
-class Tle(val name: String, line1: String, line2: String) {
-    val eccentricity: Double
-    val inclinationRad: Double
-    val raanRad: Double
-    val argPerigeeRad: Double
-    val meanAnomalyRad: Double
-    val meanMotionRadPerMin: Double
-    val bstar: Double
-    val jdEpoch: Double
+/** One satellite's mean orbital elements, from either a two-line set or a CSV row. */
+class Tle(
+    val name: String,
+    val eccentricity: Double,
+    val inclinationRad: Double,
+    val raanRad: Double,
+    val argPerigeeRad: Double,
+    val meanAnomalyRad: Double,
+    val meanMotionRadPerMin: Double,
+    val bstar: Double,
+    val jdEpoch: Double,
+)
 
-    init {
-        val d2r = Math.PI / 180.0
-        inclinationRad = line2.substring(8, 16).trim().toDouble() * d2r
-        raanRad = line2.substring(17, 25).trim().toDouble() * d2r
-        eccentricity = ("0." + line2.substring(26, 33).trim()).toDouble()
-        argPerigeeRad = line2.substring(34, 42).trim().toDouble() * d2r
-        meanAnomalyRad = line2.substring(43, 51).trim().toDouble() * d2r
-        val revPerDay = line2.substring(52, 63).trim().toDouble()
-        meanMotionRadPerMin = revPerDay * 2.0 * Math.PI / 1440.0
-        bstar = parseExp(line1.substring(53, 61))
+/**
+ * Parses CelesTrak element sets: the classic two-line text, or the CSV form of the newer
+ * OMM format. Two-line sets have only five digits for the catalogue number, so satellites
+ * numbered above 99999 (everything catalogued since July 2026) exist only in the CSV.
+ */
+object TleParser {
+    private const val D2R = Math.PI / 180.0
 
+    fun parse(text: String): List<Tle> =
+        if (text.trimStart().startsWith("OBJECT_NAME,")) parseCsv(text) else parseLines(text)
+
+    private fun parseCsv(text: String): List<Tle> {
+        val lines = text.trim().lines()
+        val col = lines.first().trim().split(',').withIndex().associate { (i, name) -> name to i }
+        return lines.drop(1).mapNotNull { line ->
+            runCatching {
+                val f = splitCsv(line.trim())
+                fun num(name: String) = f[col.getValue(name)].toDouble()
+                val epoch = LocalDateTime.parse(f[col.getValue("EPOCH")]).toInstant(ZoneOffset.UTC)
+                Tle(
+                    name = f[col.getValue("OBJECT_NAME")].trim(),
+                    eccentricity = num("ECCENTRICITY"),
+                    inclinationRad = num("INCLINATION") * D2R,
+                    raanRad = num("RA_OF_ASC_NODE") * D2R,
+                    argPerigeeRad = num("ARG_OF_PERICENTER") * D2R,
+                    meanAnomalyRad = num("MEAN_ANOMALY") * D2R,
+                    meanMotionRadPerMin = num("MEAN_MOTION") * 2.0 * Math.PI / 1440.0,
+                    bstar = num("BSTAR"),
+                    jdEpoch = AstroMath.julianDay(epoch.toEpochMilli()),
+                )
+            }.getOrNull()
+        }
+    }
+
+    /** Splits one CSV row, keeping commas that sit inside double quotes. */
+    private fun splitCsv(line: String): List<String> {
+        val out = ArrayList<String>()
+        val field = StringBuilder()
+        var quoted = false
+        for (c in line) {
+            when {
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> { out.add(field.toString()); field.clear() }
+                else -> field.append(c)
+            }
+        }
+        out.add(field.toString())
+        return out
+    }
+
+    private fun fromLines(name: String, line1: String, line2: String): Tle {
         val epochYear = line1.substring(18, 20).trim().toInt()
         val epochDay = line1.substring(20, 32).trim().toDouble()
         val year = if (epochYear < 57) 2000 + epochYear else 1900 + epochYear
-        jdEpoch = jdFromCalendar(year, 1, 1.0) + (epochDay - 1.0)
+        return Tle(
+            name = name,
+            eccentricity = ("0." + line2.substring(26, 33).trim()).toDouble(),
+            inclinationRad = line2.substring(8, 16).trim().toDouble() * D2R,
+            raanRad = line2.substring(17, 25).trim().toDouble() * D2R,
+            argPerigeeRad = line2.substring(34, 42).trim().toDouble() * D2R,
+            meanAnomalyRad = line2.substring(43, 51).trim().toDouble() * D2R,
+            meanMotionRadPerMin = line2.substring(52, 63).trim().toDouble() * 2.0 * Math.PI / 1440.0,
+            bstar = parseExp(line1.substring(53, 61)),
+            jdEpoch = jdFromCalendar(year, 1, 1.0) + (epochDay - 1.0),
+        )
     }
 
     private fun parseExp(field: String): Double {
@@ -323,11 +377,8 @@ class Tle(val name: String, line1: String, line2: String) {
         val b = 2.0 - a + floor(a / 4.0)
         return floor(365.25 * (yy + 4716)) + floor(30.6001 * (mm + 1)) + d + b - 1524.5
     }
-}
 
-/** Parses a multi-satellite TLE text block (Celestrak "TLE" format: name, L1, L2). */
-object TleParser {
-    fun parse(text: String): List<Tle> {
+    private fun parseLines(text: String): List<Tle> {
         val lines = text.lineSequence().map { it.trimEnd() }.filter { it.isNotBlank() }.toList()
         val out = ArrayList<Tle>()
         var i = 0
@@ -335,10 +386,10 @@ object TleParser {
             val a = lines[i]
             if (a.startsWith("1 ") && i + 1 < lines.size && lines[i + 1].startsWith("2 ")) {
                 // No name line (bare TLE) — use the catalog number as the name.
-                runCatching { out.add(Tle(a.substring(2, 7).trim(), a, lines[i + 1])) }
+                runCatching { out.add(fromLines(a.substring(2, 7).trim(), a, lines[i + 1])) }
                 i += 2
             } else if (i + 2 < lines.size && lines[i + 1].startsWith("1 ") && lines[i + 2].startsWith("2 ")) {
-                runCatching { out.add(Tle(a.trim(), lines[i + 1], lines[i + 2])) }
+                runCatching { out.add(fromLines(a.trim(), lines[i + 1], lines[i + 2])) }
                 i += 3
             } else {
                 i += 1

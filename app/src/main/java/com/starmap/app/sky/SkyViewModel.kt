@@ -20,6 +20,8 @@ import com.starmap.app.settings.SettingsRepository
 import com.starmap.app.update.ApkUpdater
 import com.starmap.app.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -184,7 +186,12 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
         if (obj != null) _selectedAircraft.value = null
     }
 
+    /** Route and photo requests for the selected aircraft, dropped when it changes. */
+    private val lookups = ArrayList<Job>()
+
     fun selectAircraft(ac: AircraftRender?) {
+        lookups.forEach { it.cancel() }
+        lookups.clear()
         _selectedAircraft.value = ac
         _selectedRoute.value = null
         _selectedPhoto.value = null
@@ -192,12 +199,18 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
         if (ac != null) _selectedObject.value = null
         if (ac != null) {
             if (ac.callsign.isNotBlank() && ac.callsign != "?") {
-                viewModelScope.launch { _selectedRoute.value = aircraftController.manager.fetchRoute(ac.callsign) }
+                lookups += viewModelScope.launch {
+                    val route = aircraftController.manager.fetchRoute(ac.callsign)
+                    ensureActive()
+                    _selectedRoute.value = route
+                }
             }
             if (ac.icaoHex.isNotBlank() || ac.registration.isNotBlank()) {
                 _photoStatus.value = "Finding a photo…"
-                viewModelScope.launch {
-                    when (val r = aircraftController.manager.fetchPhoto(ac.icaoHex, ac.registration)) {
+                lookups += viewModelScope.launch {
+                    val r = aircraftController.manager.fetchPhoto(ac.icaoHex, ac.registration)
+                    ensureActive()
+                    when (r) {
                         is AircraftManager.PhotoResult.Ok -> {
                             _selectedPhoto.value = r.photo
                             _photoStatus.value = null

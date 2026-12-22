@@ -198,6 +198,8 @@ object SkyBuilder {
         val jd = AstroMath.julianDay(timeMillis)
         val lst = AstroMath.lstDegrees(jd, fix.longitude)
         val basis = AstroMath.enuBasis(lst, fix.latitude)
+        // Catalogue objects are J2000; Sun, Moon, planets and reference lines are of date.
+        val catBasis = AstroMath.j2000Basis(basis, jd)
 
         val n = catalog.count
         val starEnu = FloatArray(n * 3)
@@ -206,9 +208,9 @@ object SkyBuilder {
             tmp[0] = catalog.eqVec[i * 3].toDouble()
             tmp[1] = catalog.eqVec[i * 3 + 1].toDouble()
             tmp[2] = catalog.eqVec[i * 3 + 2].toDouble()
-            starEnu[i * 3] = AstroMath.dot(tmp, basis.east).toFloat()
-            starEnu[i * 3 + 1] = AstroMath.dot(tmp, basis.north).toFloat()
-            starEnu[i * 3 + 2] = AstroMath.dot(tmp, basis.up).toFloat()
+            starEnu[i * 3] = AstroMath.dot(tmp, catBasis.east).toFloat()
+            starEnu[i * 3 + 1] = AstroMath.dot(tmp, catBasis.north).toFloat()
+            starEnu[i * 3 + 2] = AstroMath.dot(tmp, catBasis.up).toFloat()
             if (includeRefraction) AstroMath.refract(starEnu, i * 3)
         }
 
@@ -221,9 +223,9 @@ object SkyBuilder {
                 tmp[0] = milkyWay.eqVec[i * 3].toDouble()
                 tmp[1] = milkyWay.eqVec[i * 3 + 1].toDouble()
                 tmp[2] = milkyWay.eqVec[i * 3 + 2].toDouble()
-                mwEnu[i * 3] = AstroMath.dot(tmp, basis.east).toFloat()
-                mwEnu[i * 3 + 1] = AstroMath.dot(tmp, basis.north).toFloat()
-                mwEnu[i * 3 + 2] = AstroMath.dot(tmp, basis.up).toFloat()
+                mwEnu[i * 3] = AstroMath.dot(tmp, catBasis.east).toFloat()
+                mwEnu[i * 3 + 1] = AstroMath.dot(tmp, catBasis.north).toFloat()
+                mwEnu[i * 3 + 2] = AstroMath.dot(tmp, catBasis.up).toFloat()
             }
             mwLevel = milkyWay.level
         } else {
@@ -295,7 +297,7 @@ object SkyBuilder {
 
         val messierEnu = if (includeMessier) {
             messierDsos.map { d ->
-                DsoEnu(d.name, d.common, d.type, d.category, d.mag, eqVecToEnu(d.eqVec, basis))
+                DsoEnu(d.name, d.common, d.type, d.category, d.mag, eqVecToEnu(d.eqVec, catBasis))
             }
         } else {
             emptyList()
@@ -368,7 +370,7 @@ object SkyBuilder {
                             c.labelVec[1].toDouble(),
                             c.labelVec[2].toDouble(),
                         ),
-                        basis,
+                        catBasis,
                     ),
                     segments = c.segments.map { seg ->
                         val out = FloatArray(seg.size)
@@ -377,9 +379,9 @@ object SkyBuilder {
                             tmp[0] = seg[p].toDouble()
                             tmp[1] = seg[p + 1].toDouble()
                             tmp[2] = seg[p + 2].toDouble()
-                            out[p] = AstroMath.dot(tmp, basis.east).toFloat()
-                            out[p + 1] = AstroMath.dot(tmp, basis.north).toFloat()
-                            out[p + 2] = AstroMath.dot(tmp, basis.up).toFloat()
+                            out[p] = AstroMath.dot(tmp, catBasis.east).toFloat()
+                            out[p + 1] = AstroMath.dot(tmp, catBasis.north).toFloat()
+                            out[p + 2] = AstroMath.dot(tmp, catBasis.up).toFloat()
                             p += 3
                         }
                         out
@@ -397,9 +399,9 @@ object SkyBuilder {
                     tmp[0] = art.eqVec[k * 3].toDouble()
                     tmp[1] = art.eqVec[k * 3 + 1].toDouble()
                     tmp[2] = art.eqVec[k * 3 + 2].toDouble()
-                    enu[k * 3] = AstroMath.dot(tmp, basis.east).toFloat()
-                    enu[k * 3 + 1] = AstroMath.dot(tmp, basis.north).toFloat()
-                    enu[k * 3 + 2] = AstroMath.dot(tmp, basis.up).toFloat()
+                    enu[k * 3] = AstroMath.dot(tmp, catBasis.east).toFloat()
+                    enu[k * 3 + 1] = AstroMath.dot(tmp, catBasis.north).toFloat()
+                    enu[k * 3 + 2] = AstroMath.dot(tmp, catBasis.up).toFloat()
                 }
                 ConstellationArtEnu(art.file, art.imgFrac, enu)
             }

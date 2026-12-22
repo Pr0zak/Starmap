@@ -3,14 +3,16 @@ package com.starmap.app.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.util.LruCache
 import com.starmap.app.net.Http
+import com.starmap.app.net.RateLimiter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.net.URL
 
 /**
  * Weather radar/cloud tiles from RainViewer (free, no API key). Provides a timeline
@@ -30,9 +32,34 @@ object WeatherTiles {
     /** Tile grid (Web-Mercator zoom [z]) covering the scope, shared by every frame. */
     data class Grid(val z: Int, val txMin: Int, val txMax: Int, val tyMin: Int, val tyMax: Int)
 
-    /** Tiles are composited at this size (downsampled from 256) to bound memory
-     *  across the ~13 cached frames. Weather radar is low-res, so it still reads fine. */
-    const val TILE_OUT_PX = 128
+    /**
+     * Deepest zoom to request. RainViewer's data stops at zoom 7 in 256 px tiles; a 512 px
+     * tile one zoom out has the same detail and needs a quarter of the requests.
+     */
+    const val MAX_ZOOM = 6
+    const val TILE_PX = 512
+
+    /** RainViewer allows 100 requests a minute per address; the margin is for the frame list. */
+    private val limiter = RateLimiter(max = 90, windowMillis = 60_000L)
+
+    /** Tile images by URL. A frame's tiles never change, so zooming or panning back is free. */
+    private val tileCache = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+
+    /** One tile's bytes, retried a couple of times; null only if it keeps failing. */
+    private suspend fun tileBytes(url: String): ByteArray? {
+        tileCache.get(url)?.let { return it }
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(2_000L * attempt)
+            limiter.acquire()
+            Http.getBytes(url)?.let {
+                tileCache.put(url, it)
+                return it
+            }
+        }
+        return null
+    }
 
     suspend fun fetch(): Maps? {
         val root = Http.getJson("https://api.rainviewer.com/public/weather-maps.json") ?: return null
@@ -59,7 +86,7 @@ object WeatherTiles {
      * bitmap (transparent where there's no precipitation). [rain] picks a precipitation
      * colour scheme; otherwise an infrared-cloud scheme.
      */
-    suspend fun loadFrameBitmap(host: String, path: String, rain: Boolean, grid: Grid, outPx: Int = TILE_OUT_PX): Bitmap? {
+    suspend fun loadFrameBitmap(host: String, path: String, rain: Boolean, grid: Grid, outPx: Int): Bitmap? {
         val wTiles = grid.txMax - grid.txMin + 1
         val hTiles = grid.tyMax - grid.tyMin + 1
         if (wTiles <= 0 || hTiles <= 0 || wTiles * hTiles > 120) return null
@@ -79,17 +106,13 @@ object WeatherTiles {
                         val dstX = (tx - grid.txMin) * out
                         val dstY = (ty - grid.tyMin) * out
                         jobs += async {
-                            try {
-                                val url = "$host$path/256/${grid.z}/$wx/$ty$suffix"
-                                val bytes = URL(url).openStream().use { it.readBytes() }
-                                val tile = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                if (tile != null) {
-                                    val dst = android.graphics.Rect(dstX, dstY, dstX + out, dstY + out)
-                                    synchronized(canvas) { canvas.drawBitmap(tile, null, dst, paint) }
-                                    tile.recycle()
-                                }
-                            } catch (e: Exception) {
-                                // missing tile → leave transparent
+                            val url = "$host$path/$TILE_PX/${grid.z}/$wx/$ty$suffix"
+                            // A tile that can't be fetched or read is left transparent.
+                            val tile = tileBytes(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                            if (tile != null) {
+                                val dst = android.graphics.Rect(dstX, dstY, dstX + out, dstY + out)
+                                synchronized(canvas) { canvas.drawBitmap(tile, null, dst, paint) }
+                                tile.recycle()
                             }
                         }
                     }

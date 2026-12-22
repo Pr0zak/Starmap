@@ -127,6 +127,38 @@ object AstroMath {
         return EnuBasis(east, north, up)
     }
 
+    /**
+     * The same ENU basis, but expressed in the J2000 equatorial frame, so catalogue
+     * positions (stars, constellations, deep-sky objects) can be dotted with it directly.
+     *
+     * [enuBasis] works in the equator and equinox of date, which is also what the Sun,
+     * Moon and planet formulas give. The axes have drifted by about 0.37 degrees since
+     * 2000, so catalogue vectors need this basis to line up with them. Rotating three
+     * basis vectors costs nothing next to rotating every star. IAU 1976 precession.
+     */
+    fun j2000Basis(ofDate: EnuBasis, jd: Double): EnuBasis {
+        val t = daysSinceJ2000(jd) / 36_525.0
+        val arcsec = DEG2RAD / 3600.0
+        val zeta = (2306.2181 * t + 0.30188 * t * t + 0.017998 * t * t * t) * arcsec
+        val z = (2306.2181 * t + 1.09468 * t * t + 0.018203 * t * t * t) * arcsec
+        val theta = (2004.3109 * t - 0.42665 * t * t - 0.041833 * t * t * t) * arcsec
+        val cZeta = cos(zeta); val sZeta = sin(zeta)
+        val cZ = cos(z); val sZ = sin(z)
+        val cTheta = cos(theta); val sTheta = sin(theta)
+        // Columns of the J2000-to-date matrix P; dotting them with v gives P-transpose * v.
+        val colX = doubleArrayOf(cZeta * cTheta * cZ - sZeta * sZ, cZeta * cTheta * sZ + sZeta * cZ, cZeta * sTheta)
+        val colY = doubleArrayOf(-sZeta * cTheta * cZ - cZeta * sZ, -sZeta * cTheta * sZ + cZeta * cZ, -sZeta * sTheta)
+        val colZ = doubleArrayOf(-sTheta * cZ, -sTheta * sZ, cTheta)
+        fun back(v: DoubleArray) = doubleArrayOf(dot(colX, v), dot(colY, v), dot(colZ, v))
+        return EnuBasis(back(ofDate.east), back(ofDate.north), back(ofDate.up))
+    }
+
+    /**
+     * How far the equinox has moved along the ecliptic since J2000, in degrees. Added to
+     * the ascending node of J2000 orbital elements, it puts them in the frame of date.
+     */
+    fun eclipticPrecessionDeg(jd: Double): Double = 3.82394e-5 * daysSinceJ2000(jd)
+
     /** Convert an equatorial vector into ENU components using a precomputed basis. */
     fun toEnu(vecEq: DoubleArray, basis: EnuBasis): DoubleArray = doubleArrayOf(
         dot(vecEq, basis.east),

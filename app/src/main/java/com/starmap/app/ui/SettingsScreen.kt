@@ -401,7 +401,7 @@ private fun TrafficPage(viewModel: SkyViewModel, settings: Settings) {
         onDownload = { viewModel.downloadIss(thenShow = true) },
     )
     SatelliteRow(
-        "Starlink satellites", "Show the Starlink fleet", "About 1 MB, thousands of satellites",
+        "Starlink satellites", "Show the Starlink fleet", "About 2 MB, thousands of satellites",
         ready = viewModel.satelliteManager.isStarlinkDownloaded,
         busy = viewModel.starlinkBusy.value,
         progress = viewModel.starlinkProgress.value,
@@ -537,7 +537,7 @@ private fun SatelliteDownloadRows(viewModel: SkyViewModel, settings: Settings) {
     DownloadRow(
         "Starlink",
         if (mgr.isStarlinkDownloaded) "%.1f MB · thousands of satellites".format(mgr.starlinkSizeBytes / 1_048_576.0)
-        else "About 1 MB · thousands of satellites",
+        else "About 2 MB · thousands of satellites",
         downloaded = mgr.isStarlinkDownloaded, ageMillis = mgr.starlinkAgeMillis,
         busy = viewModel.starlinkBusy.value, progress = viewModel.starlinkProgress.value,
         onGet = { viewModel.downloadStarlink(thenShow = !mgr.isStarlinkDownloaded && !settings.showStarlink) },

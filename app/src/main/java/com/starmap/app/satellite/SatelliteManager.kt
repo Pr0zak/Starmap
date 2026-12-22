@@ -13,7 +13,7 @@ import java.net.URL
 class NamedSat(val name: String, val sgp4: Sgp4, val isIss: Boolean)
 
 /**
- * Downloads and caches NORAD two-line elements from Celestrak so satellites can
+ * Downloads and caches NORAD orbital elements from Celestrak so satellites can
  * be shown offline between refreshes. TLEs drift after a few days, so the UI lets
  * the user re-download.
  */
@@ -24,7 +24,8 @@ class SatelliteManager(private val context: Context) {
     private val starlinkFile = File(dir, "starlink.tle")
 
     private val issUrl = "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=tle"
-    private val starlinkUrl = "https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle"
+    // CSV, not TLE: the two-line format leaves out satellites numbered above 99999.
+    private val starlinkUrl = "https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=csv"
 
     val isIssDownloaded: Boolean get() = issFile.exists() && issFile.length() > 0
     val isStarlinkDownloaded: Boolean get() = starlinkFile.exists() && starlinkFile.length() > 0

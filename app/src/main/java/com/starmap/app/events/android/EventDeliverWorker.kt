@@ -58,6 +58,7 @@ class EventDeliverWorker(context: Context, params: WorkerParameters) : Coroutine
                 fromMillis = now - 2 * 86_400_000L,
                 toMillis = now + 5 * 86_400_000L,
                 prefs = prefs,
+                issPasses = UpcomingIssPasses.load(app, prefs, observer, now),
             ).firstOrNull { it.id == eventId }
         }.getOrElse {
             Log.e(TAG, "Could not rebuild event $eventId", it)

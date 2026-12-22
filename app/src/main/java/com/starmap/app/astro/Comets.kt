@@ -120,7 +120,7 @@ object Comets {
         val xp = f * el.q
         val yp = g * vp
 
-        val nr = el.om * DEG2RAD
+        val nr = (el.om + AstroMath.eclipticPrecessionDeg(jd)) * DEG2RAD // J2000 elements -> of date
         val ir = el.i * DEG2RAD
         val wr = el.w * DEG2RAD
         val cosO = cos(nr); val sinO = sin(nr)

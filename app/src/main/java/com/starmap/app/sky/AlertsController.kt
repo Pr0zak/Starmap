@@ -10,6 +10,7 @@ import com.starmap.app.events.SkyEventCalculator
 import com.starmap.app.events.android.AlertScheduling
 import com.starmap.app.events.android.NotificationChannels
 import com.starmap.app.events.android.Notifier
+import com.starmap.app.events.android.UpcomingIssPasses
 import com.starmap.app.sensors.LocationProvider
 import com.starmap.app.settings.NotificationSettingsRepository
 import com.starmap.app.settings.NotificationState
@@ -161,7 +162,10 @@ class AlertsController(
         }
         val events = withContext(Dispatchers.Default) {
             runCatching {
-                SkyEventCalculator().events(observer, now, now + PREVIEW_DAYS * 86_400_000L, p)
+                SkyEventCalculator().events(
+                    observer, now, now + PREVIEW_DAYS * 86_400_000L, p,
+                    issPasses = UpcomingIssPasses.load(app, p, observer, now),
+                )
             }.getOrElse {
                 Log.e(TAG, "Preview failed", it)
                 emptyList()
