@@ -43,6 +43,7 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Starmap">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

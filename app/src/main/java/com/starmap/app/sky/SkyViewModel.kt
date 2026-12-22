@@ -6,6 +6,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.starmap.app.ai.AskController
+import com.starmap.app.ai.AskPrompt
+import com.starmap.app.ai.AskSubject
+import com.starmap.app.ai.GeminiNano
 import com.starmap.app.aircraft.AircraftManager
 import com.starmap.app.astro.Constellation
 import com.starmap.app.astro.StarCatalog
@@ -159,6 +163,42 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
     val objectDetail: State<ObjectDetail?> get() = objectInfoController.detail
     val offlineSync: State<OfflineSync> get() = objectInfoController.sync
     val offlineBytes: State<Long> get() = objectInfoController.bytes
+
+    /** "Ask about this", answered by the phone's own AI where it has one. */
+    val ask = AskController(GeminiNano(), viewModelScope)
+
+    fun askAbout(obj: IdentifiedObject) {
+        val m = _model.value
+        val time = currentSkyTimeMillis()
+        val whenLine = m?.let { RiseSet.forObject(obj, it) }?.let { RiseSet.describe(it) }
+        val clock = java.text.SimpleDateFormat("EEEE d MMMM yyyy, h:mm a", java.util.Locale.US)
+        ask.open(
+            AskSubject(
+                title = obj.name,
+                kind = obj.kind,
+                facts = AskPrompt.objectFacts(
+                    obj, whenLine, clock.format(java.util.Date(time)),
+                    live = liveTime.value,
+                    sunUp = (m?.sun?.enu?.get(2) ?: -1f) > 0f,
+                ),
+                suggestions = AskPrompt.suggestions(obj.kind, obj.name),
+                // Landmarks have no target, and a search for "Cell Tower" explains nothing.
+                background = { if (obj.target != null) objectInfoController.summaryFor(obj) else null },
+            ),
+        )
+    }
+
+    fun askAbout(ac: AircraftRender) {
+        val kind = if (ac.isHelicopter) "Helicopter" else "Aircraft"
+        ask.open(
+            AskSubject(
+                title = ac.callsign.ifBlank { ac.registration.ifBlank { kind } },
+                kind = kind,
+                facts = AskPrompt.aircraftFacts(ac, selectedRoute.value, RadarMath.Unit.of(settings.value.radarUnits)),
+                suggestions = AskPrompt.suggestions(kind, ""),
+            ),
+        )
+    }
 
     fun openObjectDetail(obj: IdentifiedObject) = objectInfoController.openDetail(obj)
     fun closeObjectDetail() = objectInfoController.closeDetail()
@@ -547,6 +587,7 @@ class SkyViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
+        ask.dispose()
         orientation.stop()
         location.stop()
     }

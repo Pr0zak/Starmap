@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -1128,6 +1129,8 @@ fun RadarView(
                 val route by viewModel.selectedRoute
                 val photo by viewModel.selectedPhoto
                 val followHex by viewModel.followAircraftHex
+                val canAsk by viewModel.ask.supported.collectAsState()
+                LaunchedEffect(Unit) { viewModel.ask.checkSupport() }
                 AircraftInfoCard(
                     ac, route, photo,
                     tracking = followHex == ac.icaoHex,
@@ -1136,6 +1139,7 @@ fun RadarView(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     compact = true,
                     distanceUnit = unit,
+                    onAsk = if (canAsk) ({ viewModel.askAbout(ac) }) else null,
                     onFindInSky = {
                         // The sky only draws planes with its aircraft layer on.
                         if (!settings.showAircraft) viewModel.setBool(BoolSetting.Aircraft, true)

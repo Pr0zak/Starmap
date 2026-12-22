@@ -25,6 +25,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -347,6 +349,7 @@ fun MainScreen(viewModel: SkyViewModel = viewModel()) {
         Screen.About -> AboutScreen(viewModel) { screen = aboutFrom }
         Screen.Search -> SearchScreen(viewModel) { screen = Screen.Sky }
     }
+    if (screen == Screen.Sky) AskSheet(viewModel.ask)
 }
 
 @Composable
@@ -526,6 +529,8 @@ private fun SkyScreen(
             val selPhoto by viewModel.selectedPhoto
             val followingState by viewModel.followActive
             val followHex by viewModel.followAircraftHex
+            val canAsk by viewModel.ask.supported.collectAsState()
+            LaunchedEffect(selAc == null) { if (selAc != null) viewModel.ask.checkSupport() }
             selAc?.let { tapped ->
                 // Show the aircraft as it is now, not as it was when tapped.
                 val ac = model?.aircraft?.firstOrNull { it.icaoHex == tapped.icaoHex } ?: tapped
@@ -534,11 +539,14 @@ private fun SkyScreen(
                     tracking = followHex == ac.icaoHex,
                     onTrack = { viewModel.followAircraft(if (followHex == ac.icaoHex) null else ac.icaoHex) },
                     onClose = { viewModel.selectAircraft(null) },
+                    onAsk = if (canAsk) ({ viewModel.askAbout(ac) }) else null,
                 )
                 Spacer(Modifier.height(8.dp))
             }
             val selObj by viewModel.selectedObject
             val centerObj by viewModel.centerObject
+            val anyObj = selObj != null || centerObj != null
+            LaunchedEffect(anyObj) { if (anyObj) viewModel.ask.checkSupport() }
             if (selAc == null) {
                 (selObj ?: centerObj)?.let { obj ->
                     val hex = obj.aircraftHex
@@ -568,6 +576,7 @@ private fun SkyScreen(
                         whenLine = whenLine,
                         following = followingThis,
                         onDetails = if (hex != null) null else openDetails,
+                        onAsk = if (canAsk && hex == null) ({ viewModel.askAbout(obj) }) else null,
                         onFollow = onFollow,
                         onClose = selObj?.let { { viewModel.selectObject(null) } },
                     )
@@ -773,12 +782,14 @@ private fun OverflowMenu(onOpen: (Screen) -> Unit, updateVersion: String?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ObjectInfoCard(
     obj: IdentifiedObject,
     whenLine: String? = null,
     following: Boolean = false,
     onDetails: (() -> Unit)? = null,
+    onAsk: (() -> Unit)? = null,
     onFollow: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
@@ -822,10 +833,12 @@ private fun ObjectInfoCard(
                     )
                 }
                 if (onDetails != null || onFollow != null) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        onAsk?.let { ActionPill(Icons.Filled.AutoAwesome, "Ask about this", onClick = it) }
                         onDetails?.let { ActionPill(Icons.Filled.Info, "Details", onClick = it) }
                         onFollow?.let {
                             ActionPill(
@@ -1264,6 +1277,8 @@ internal fun AircraftInfoCard(
     /** Radar: open as a single row that expands on tap, so the scope stays visible. */
     compact: Boolean = false,
     distanceUnit: RadarMath.Unit = RadarMath.Unit.Miles,
+    /** Null hides the button, on phones without their own AI. */
+    onAsk: (() -> Unit)? = null,
 ) {
     var expanded by remember(ac.icaoHex) { mutableStateOf(!compact) }
     val shape = RoundedCornerShape(18.dp)
@@ -1427,6 +1442,9 @@ internal fun AircraftInfoCard(
                     )
                     ActionPill(Icons.Filled.MyLocation, "Find in sky", primary = true, onClick = onFindInSky)
                 }
+            }
+            onAsk?.let {
+                Row(Modifier.padding(top = 10.dp)) { ActionPill(Icons.Filled.AutoAwesome, "Ask about this", onClick = it) }
             }
             if (photo != null && photoOk && photo.photographer.isNotBlank()) {
                 Text(

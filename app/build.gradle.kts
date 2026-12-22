@@ -95,6 +95,8 @@ dependencies {
     // Runs the periodic sky-event scan and the timed delivery of each alert.
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.coil.compose)
+    // "Ask about this": Gemini Nano, the AI built into some phones.
+    implementation(libs.mlkit.genai.prompt)
     // Radar basemap (online raster tiles: satellite / street map)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation(libs.androidx.camera.core)

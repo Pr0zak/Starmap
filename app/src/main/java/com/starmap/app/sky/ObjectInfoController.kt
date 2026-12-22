@@ -44,6 +44,10 @@ class ObjectInfoController(
         }
     }
 
+    /** Wikipedia's summary text for [obj], from the cache when it is there. Null when there is none. */
+    suspend fun summaryFor(obj: IdentifiedObject): String? =
+        (store.get(wikiQueryFor(obj)) as? WikiManager.Result.Ok)?.info?.extract
+
     fun closeDetail() { _detail.value = null }
 
     /** Recompute how much disk the offline object info (text + images) uses. */

@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,6 +200,13 @@ fun AboutScreen(viewModel: SkyViewModel, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(20.dp))
+            val canAsk by viewModel.ask.supported.collectAsState()
+            LaunchedEffect(Unit) { viewModel.ask.checkSupport() }
+            if (canAsk) {
+                Text("Ask about this", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(ASK_NOTICE, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(20.dp))
+            }
             Text("Data & licenses", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Text(
                 "Star data: HYG database v4.1 (astronexus), CC BY-SA 4.0.\n" +

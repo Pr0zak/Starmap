@@ -50,6 +50,9 @@ then draws everything in that direction:
 - **Realistic sky** — daytime-blue and twilight backgrounds, plus atmospheric
   refraction that lifts objects near the horizon.
 - **Augmented reality** — overlay the map on the live camera view.
+- **Ask about this** — on phones with Gemini Nano (such as the Pixel 9, 10 and 11), get a
+  plain-word answer about what you tapped and ask follow-up questions. Answers are
+  written on the phone and can be wrong.
 - **Field-of-view rings** — Telrad, binocular and eyepiece guides at screen centre.
 
 Everything is worked out on the device from the current time and your location, so
